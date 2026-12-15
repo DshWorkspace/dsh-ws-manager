@@ -1,0 +1,120 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { orderWorkspaces, preferenceKey, reconcilePins } from '../src/order.js'
+import { workspaceOrderMenu } from '../src/menu.js'
+
+function session(id, updatedAt, fields) {
+  return { id, updatedAt, retainedBy: {}, ...fields }
+}
+
+function row(workspaceId, ...sessionIds) {
+  return Object.freeze({ workspaceId, sessionIds: Object.freeze(sessionIds), title: 'app', path: '/' + workspaceId + '/app' })
+}
+
+function list(...sessions) {
+  return { ids: sessions.map(item => item.id), byId: Object.fromEntries(sessions.map(item => [item.id, item])) }
+}
+
+function ids(rows) {
+  return rows.map(row => row.workspaceId)
+}
+
+test('无有效活动的组排在最后，主会话按最新活动排序，忽略空草稿、侧会话和归档', () => {
+  const sessions = list(session('old', 10), session('new', 20), session('fork', 40, { parentId: 'old', origin: 'fork' }),
+    session('blank', 80, { blank: true, retainedBy: { mainView: 1 } }), session('side', 70, { origin: 'side' }),
+    session('sub', 60, { origin: 'subagent' }), session('archive', 50), session('unknown', NaN))
+  const rows = Object.freeze([row('empty', 'absent', 'unknown'), row('early', 'old', 'side', 'sub', 'archive', 'blank'),
+    row('same', 'new'), row('last', 'new', 'fork'), row('another')])
+  const ordered = orderWorkspaces(rows, sessions, ['archive'], {})
+  assert.deepEqual(ids(ordered), ['last', 'same', 'early', 'empty', 'another'])
+  assert.equal(ordered[0], rows[3])
+  assert.deepEqual(rows[3].sessionIds, ['new', 'fork'])
+})
+
+test('置顶与普通工作区分别排序，时间相同与手动模式保留来源顺序', () => {
+  const sessions = list(session('a', 20), session('b', 10), session('c', 30), session('d', 20), session('e', 20))
+  const rows = ['a', 'b', 'c', 'd', 'e'].map(id => row(id, id))
+  const pinned = ['d', 'offline', 'b']
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], { pinned })), ['d', 'b', 'c', 'a', 'e'])
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], { pinned, orderBy: 'manual' })), ['b', 'd', 'a', 'c', 'e'])
+  assert.equal(orderWorkspaces(rows, sessions, [], { orderBy: 'manual' }), rows)
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], {})), ['c', 'a', 'd', 'e', 'b'])
+})
+
+test('聚合目录仅计算筛选后来源的活动，收起、同名、改名均不影响置顶身份', () => {
+  const sessions = list(session('A', 90), session('B', 10), session('C', 70))
+  const rows = [row('merged', 'B', 'A'), row('other', 'C')]
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], {})), ['merged', 'other'])
+  const filtered = { ...sessions, ids: ['B', 'C'] }
+  assert.deepEqual(ids(orderWorkspaces(rows, filtered, [], {})), ['other', 'merged'])
+  const renamed = [{ ...rows[0], title: 'renamed' }, rows[1]]
+  assert.deepEqual(ids(orderWorkspaces(renamed, filtered, [], { pinned: ['merged'] })), ['merged', 'other'])
+})
+
+test('新活动只移动所属分区，读取状态变化不改变顺序', () => {
+  const rows = ['p1', 'p2', 'o1', 'o2'].map(id => row(id, id))
+  const sessions = list(session('p1', 2), session('p2', 3), session('o1', 4), session('o2', 5))
+  const order = () => ids(orderWorkspaces(rows, sessions, [], { pinned: ['p1', 'p2'] }))
+  assert.deepEqual(order(), ['p2', 'p1', 'o2', 'o1'])
+  sessions.byId.o1.retainedBy.mainView = 1
+  assert.deepEqual(order(), ['p2', 'p1', 'o2', 'o1'])
+  sessions.byId.o1.updatedAt = 9
+  assert.deepEqual(order(), ['p2', 'p1', 'o1', 'o2'])
+  sessions.byId.p1.updatedAt = 8
+  assert.deepEqual(order(), ['p1', 'p2', 'o1', 'o2'])
+})
+
+test('同一连接的刷新和会话链接复用偏好，其他挂载点与页面模式互相独立', () => {
+  const dsh = preferenceKey('https://host/app/?mode=dsh#id')
+  assert.equal(dsh, preferenceKey('https://host/app/', 'dsh'))
+  const modes = ['codex', 'aggregate', 'acp/a', 'acp/b'].map(mode => preferenceKey('https://host/app/', mode))
+  assert.equal(new Set([dsh, ...modes, preferenceKey('https://host/demo/'), preferenceKey('https://other/app/')]).size, 7)
+})
+
+test('两组排序可任意搭配，原生操作和 Agents 的选择及回调保持独立', () => {
+  const items = [{ id: 'workspace' }, { type: 'label', id: 'order-by', text: '排序方式' },
+    { id: 'manual', icon: {}, label: '手动排序' }, { id: 'updated', icon: {}, label: '最近更新' },
+    { id: 'show-archived' }, { id: 'aggregate/agents-all' }]
+  for (const sessionOrder of ['updated', 'manual']) {
+    for (const workspaceOrder of ['updated', 'manual']) {
+      const selectedIds = ['workspace', sessionOrder, 'show-archived', 'aggregate/agents-all']
+      const called = []
+      const options = workspaceOrderMenu({ items, selectedIds, onSelect: id => called.push(id), onClose: () => called.push('closed') },
+        workspaceOrder, next => called.push('workspaces:' + next), key => key)
+      assert.deepEqual(options.selectedIds, [...selectedIds, 'workspace-order/' + workspaceOrder])
+      const modes = options.items.filter(item => item.label === '手动排序')
+      assert.equal(modes.length, 2)
+      assert.equal(modes[0].icon, modes[1].icon)
+      assert.deepEqual(options.items.filter(item => item.type === 'label').map(item => item.text), ['sessionOrder', 'workspaceOrder'])
+      for (const id of selectedIds) options.onSelect(id)
+      options.onSelect('workspace-order/manual')
+      assert.deepEqual(called, [...selectedIds, 'workspaces:manual', 'closed'])
+    }
+  }
+})
+
+test('来源清单未到齐时临时沿用上次活动，撤掉预览后只统计真实主会话', () => {
+  const sessions = list(session('live', 70), session('pending', 10))
+  const rows = [row('live', 'live'), row('pending', 'pending'), row('cached')]
+  const previews = rows.map((workspace, index) => ({ ...workspace, lastSessionActivityAt: [20, 60, 90][index] }))
+  assert.deepEqual(ids(orderWorkspaces(previews, sessions, [], {})), ['cached', 'live', 'pending'])
+  assert.deepEqual(ids(orderWorkspaces(previews, sessions, [], { orderBy: 'manual' })), ['live', 'pending', 'cached'])
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], {})), ['live', 'pending', 'cached'])
+})
+
+test('聚合别名只迁移对应的旧置顶，去重后取消不会因别名重现而反弹', () => {
+  const workspaces = [{ ...row('group'), workspaceAliases: ['old', 'original'] }, row('other')]
+  const ids = Object.freeze(['old', 'group', 'original', 'offline'])
+  const pins = reconcilePins(ids, workspaces)
+  assert.deepEqual(pins, ['group', 'offline'])
+  assert.deepEqual(reconcilePins(pins.filter(id => id !== 'group'), workspaces), ['offline'])
+  assert.deepEqual(reconcilePins(['old'], workspaces), ['group'])
+  assert.equal(reconcilePins(pins, workspaces), pins)
+})
+
+test('ACP 的零时间与缺少活动的目录同序，预览也不能提前', () => {
+  const sessions = list(session('acp', 0), session('real', 1), session('unknown', undefined))
+  const rows = [row('empty'), row('acp', 'acp'), row('unknown', 'unknown'),
+    { ...row('preview'), lastSessionActivityAt: 0 }, row('active', 'acp', 'real')]
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], {})), ['active', 'empty', 'acp', 'unknown', 'preview'])
+})
