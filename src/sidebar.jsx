@@ -1,7 +1,7 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives'
-import { cloneElement, createElement, isValidElement, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { cloneElement, createElement, isValidElement, useMemo, useSyncExternalStore } from 'react'
 import { workspaceOrderMenu } from './menu.js'
-import { orderWorkspaces, reconcilePins } from './order.js'
+import { orderWorkspaces } from './order.js'
 import { WorkspacePin } from './pin.jsx'
 
 /** 仅替换原生浏览器里的菜单、工作区树或仍包在模式入口里的浏览器。 */
@@ -57,7 +57,7 @@ function orderTree(tree, ranks, afterDrop) {
 export function withWorkspaceOrder(Native, preferences, enabled, toggle, t) {
   const components = new WeakMap()
   const usePreferences = () => useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
-  const setOrderBy = orderBy => preferences.update(draft => { draft.orderBy = orderBy })
+  const setOrderBy = orderBy => preferences.setOrderBy(orderBy)
 
   function replace({ type, key, props }, kind) {
     if (!components.has(type)) components.set(type, wrappers[kind](type))
@@ -78,10 +78,6 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t) {
     tree: Tree => function WorkspaceTree(props) {
       const preference = usePreferences()
       const { workspaces, list, rowState, renderFactorySlot, insertWorkspaceBefore } = props
-      useLayoutEffect(() => {
-        const pinned = reconcilePins(preference.pinned, workspaces)
-        if (pinned !== preference.pinned) preferences.update(draft => { draft.pinned = pinned })
-      }, [preference.pinned, workspaces])
       const ranks = useMemo(() => {
         const rows = orderWorkspaces(workspaces, list, rowState.archivedSessionIds, preference)
         return rows === workspaces ? null : new Map(rows.map(({ workspaceId }, index) => [workspaceId, index]))

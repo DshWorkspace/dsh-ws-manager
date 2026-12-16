@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { orderWorkspaces, preferenceKey, reconcilePins } from '../src/order.js'
+import { orderWorkspaces, preferenceKey, reconcilePins, migratePreferences } from '../src/order.js'
 import { workspaceOrderMenu } from '../src/menu.js'
 
 function session(id, updatedAt, fields) {
@@ -64,13 +64,6 @@ test('新活动只移动所属分区，读取状态变化不改变顺序', () =>
   assert.deepEqual(order(), ['p1', 'p2', 'o1', 'o2'])
 })
 
-test('同一连接的刷新和会话链接复用偏好，其他挂载点与页面模式互相独立', () => {
-  const dsh = preferenceKey('https://host/app/?mode=dsh#id')
-  assert.equal(dsh, preferenceKey('https://host/app/', 'dsh'))
-  const modes = ['codex', 'aggregate', 'acp/a', 'acp/b'].map(mode => preferenceKey('https://host/app/', mode))
-  assert.equal(new Set([dsh, ...modes, preferenceKey('https://host/demo/'), preferenceKey('https://other/app/')]).size, 7)
-})
-
 test('两组排序可任意搭配，原生操作和 Agents 的选择及回调保持独立', () => {
   const items = [{ id: 'workspace' }, { type: 'label', id: 'order-by', text: '排序方式' },
     { id: 'manual', icon: {}, label: '手动排序' }, { id: 'updated', icon: {}, label: '最近更新' },
@@ -117,4 +110,20 @@ test('ACP 的零时间与缺少活动的目录同序，预览也不能提前', (
   const rows = [row('empty'), row('acp', 'acp'), row('unknown', 'unknown'),
     { ...row('preview'), lastSessionActivityAt: 0 }, row('active', 'acp', 'real')]
   assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], {})), ['active', 'empty', 'acp', 'unknown', 'preview'])
+})
+
+test('共享偏好按挂载点和 Profile 隔离，旧记录合并置顶并优先使用聚合页排序', () => {
+  const base = 'https://host/app/'
+  const legacy = mode => 'dsh.workspace-order.v1.' + JSON.stringify([base, mode])
+  const old = new Map([[legacy('dsh'), { orderBy: 'updated', pinned: ['a'] }],
+    [legacy('aggregate'), { orderBy: 'manual', pinned: ['group'] }],
+    [legacy('acp:test'), { orderBy: 'updated', pinned: ['group'] }]])
+  assert.equal(preferenceKey(base, 'alpha'), preferenceKey(base + '?mode=codex', 'alpha'))
+  assert.notEqual(preferenceKey(base, 'alpha'), preferenceKey(base, 'beta'))
+  assert.notEqual(preferenceKey(base, 'alpha'), preferenceKey('https://host/other/', 'alpha'))
+  const prefs = migratePreferences(base, [...old.keys()].reverse(), key => old.get(key))
+  assert.equal(prefs.orderBy, 'manual')
+  const keys = [{ workspaceId: 'group', workspaceAliases: [JSON.stringify(['dsh', 'a']), JSON.stringify(['aggregate', 'group']), JSON.stringify(['acp:test', 'group'])] }]
+  assert.deepEqual(reconcilePins(prefs.pinned, keys), ['group'])
+  assert.deepEqual(reconcilePins(prefs.pinned, keys, ['group']), [])
 })

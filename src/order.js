@@ -1,8 +1,31 @@
 import { visibleSessionIds } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
 
-/** 以 Web 挂载点和当前页面模式标识连接，刷新及断线重连不改变偏好。 */
-export function preferenceKey(base, mode = 'dsh') {
-  return 'dsh.workspace-order.v1.' + JSON.stringify([new URL('./', base).href, mode])
+/** 连接和 Profile 共享显示偏好。手动排列仍由各页的原生服务保存。 */
+export function preferenceKey(base, profile) {
+  return 'dsh.workspace-order.v2.' + JSON.stringify([new URL('./', base).href, profile])
+}
+
+export const pageKey = (mode, id) => JSON.stringify([mode, id])
+
+/** 旧记录只有页面行 ID。尚未加载的来源等目录就绪后再按别名归并。 */
+export function migratePreferences(base, names, read) {
+  const prefix = 'dsh.workspace-order.v1.'
+  const mount = new URL('./', base).href
+  const saved = new Map()
+  const pinned = []
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue
+    try {
+      const [url, mode] = JSON.parse(name.slice(prefix.length))
+      if (url !== mount) continue
+      const preferences = read(name)
+      saved.set(mode, preferences.orderBy)
+      for (const id of preferences.pinned) pinned.push(pageKey(mode, id))
+    } catch {
+      // 损坏的旧页不影响其他来源。
+    }
+  }
+  return { orderBy: saved.get('aggregate') ?? saved.get('dsh') ?? saved.values().next().value ?? 'updated', pinned, unpinned: [] }
 }
 
 /** 按工作区活动及置顶给出显示顺序，原生树仍以来源顺序建立父子关系及拖放锚点。 */
@@ -31,7 +54,7 @@ export function orderWorkspaces(rows, list, archivedSessionIds, { orderBy = 'upd
 }
 
 /** 目录核对合并前后的 ID 可以不同。只迁移明确的别名，保留离线和筛选隐藏的置顶。 */
-export function reconcilePins(pinned, rows) {
+export function reconcilePins(pinned, rows, unpinned = []) {
   if (!pinned.length) return pinned
   const aliases = new Map()
   for (const { workspaceId, workspaceAliases } of rows) {
@@ -39,5 +62,6 @@ export function reconcilePins(pinned, rows) {
     for (const id of workspaceAliases) if (id !== workspaceId) aliases.set(id, workspaceId)
   }
   if (!pinned.some(id => aliases.has(id))) return pinned
-  return [...new Set(pinned.map(id => aliases.get(id) ?? id))]
+  const removed = new Set(unpinned)
+  return [...new Set(pinned.map(id => aliases.get(id) ?? id).filter(id => !removed.has(id)))]
 }

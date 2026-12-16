@@ -1,5 +1,5 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { preferenceKey } from './order.js'
+import { workspacePreferences } from './preferences.js'
 import { withWorkspaceOrder } from './sidebar.jsx'
 
 const sidebar = 'sidebar.workspaces'
@@ -9,21 +9,14 @@ const labels = {
   en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace' },
 }
 
-export const inject = ['slots', 'locale', 'contextMenus']
+export const inject = ['slots', 'locale', 'contextMenus', 'workspaces']
 
 /** 为浏览器侧栏及工作区菜单共享同一份偏好，不写入会话置顶或工作区登记表。 */
 export function apply(ctx) {
-  const name = preferenceKey(document.baseURI, globalThis.__DSH_CODEX_WEB_MODE__?.mode)
-  const preferences = createSnapshotStore({ orderBy: 'updated', pinned: [] }, { persist: { name } })
+  const preferences = workspacePreferences(ctx)
+  const { toggle } = preferences
   ctx.effect(() => ctx.locale.register(locale, labels))
   const t = ctx.locale.bind(locale)
-  function toggle(id) {
-    preferences.update(({ pinned }) => {
-      const index = pinned.indexOf(id)
-      if (index === -1) pinned.push(id)
-      else pinned.splice(index, 1)
-    })
-  }
   ctx.effect(() => ctx.contextMenus.register({
     id: 'workspace-order.pin', target: 'workspace', order: 50,
     observe: () => [preferences, ctx.locale],
