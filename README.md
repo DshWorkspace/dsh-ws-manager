@@ -1,4 +1,4 @@
-# DSH Workspace Order
+# <img src="assets/workspace-order-icon.svg" width="30" height="30" alt=""> DSH Workspace Order
 
 在 DeepSeek Harness Web 的「视图选项」里分别设置工作区和会话排序。工作区默认按最近活动排列，也可切换为手动排序。悬停工作区行即可点击图钉置顶，再点一次取消。
 

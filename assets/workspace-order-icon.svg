@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26" role="img" aria-labelledby="title">
+  <title id="title">DSH Workspace Order</title>
+  <style>
+    :root { color: #15171c }
+    .accent { color: #315efb }
+    @media (prefers-color-scheme: dark) {
+      :root { color: #f4f5f7 }
+      .accent { color: #7ea5ff }
+    }
+  </style>
+  <path fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" d="M4 7h5m-5 6.5h5.75M4 20h17"/>
+  <g class="accent" transform="translate(.4 0) rotate(40 17.5 9.5)" fill="currentColor">
+    <path d="M14.3 3h6.4a1 1 0 0 1 .1 2l.35 3.3 1.17 1.65a.9.9 0 0 1-.74 1.43h-8.16a.9.9 0 0 1-.74-1.43l1.17-1.65.35-3.3a1 1 0 0 1 .1-2Z"/>
+    <path d="M16.45 11h2.1l-.4 5a.65.65 0 0 1-1.3 0Z"/>
+  </g>
+</svg>
