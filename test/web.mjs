@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { testGroups } from './group-web.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -14,6 +15,7 @@ const root = resolve(import.meta.dirname, '..')
 const runtime = join(root, '.runtime')
 const dsh = process.env.DSH_BIN ?? 'dsh'
 const pulse = process.env.DSH_PULSE_PLUGIN
+const codex = process.env.DSH_CODEX_PLUGIN
 const reply = Promise.withResolvers()
 const artifact = join(root, 'artifacts', `${pkg.name}-${pkg.version}.tgz`)
 
@@ -72,8 +74,23 @@ const errors = []
 
 try {
   const workspaceIds = await seed(home)
-  await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', artifact, ...(pulse ? [resolve(pulse)] : []), '--store-dir', join(home, 'pnpm-store')],
+  const plugins = [artifact]
+  if (pulse) plugins.push(resolve(pulse))
+  if (codex) {
+    if (process.argv.includes('--codex-first')) plugins.unshift(resolve(codex))
+    else plugins.push(resolve(codex))
+    env.CODEX_HOME = home
+    env.DSH_CODEX_SOCKET = join(home, 'offline.sock')
+  }
+  await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', ...plugins, '--store-dir', join(home, 'pnpm-store')],
     { env, cwd: home, timeout: 45_000 })
+  if (codex) {
+    const folder = join(home, 'profiles', 'web', 'dsh-codex')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'acp-settings.json'), JSON.stringify({
+      revision: 1, agents: [{ id: 'sample', name: 'Sample', command: process.execPath, args: ['--version'] }],
+    }))
+  }
   host = spawn(dsh, ['web', '--no-open', '--host', '127.0.0.1', '--port', process.env.DSH_PORT ?? '0'],
     { env, cwd: home, stdio: ['ignore', 'pipe', 'inherit'] })
   exited = once(host, 'close')
@@ -83,9 +100,10 @@ try {
   }
   assert.ok(url, 'DSH 未启动')
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN, env, headless: true })
-  page = await browser.newPage({ viewport: { width: 1400, height: 960 }, locale: 'en-US' })
+  const context = await browser.newContext({ viewport: { width: 1400, height: 960 }, locale: 'en-US' })
+  page = await context.newPage()
   page.setDefaultTimeout(8000)
-  page.on('pageerror', error => errors.push(error.message))
+  page.on('pageerror', error => errors.push(error.stack ?? error.message))
   page.on('console', msg => {
     if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource:')) errors.push(msg.text())
   })
@@ -93,6 +111,26 @@ try {
   await page.goto(url)
   const button = (name, parent = page) => parent.getByRole('button', { name, exact: true })
   await button('Continue').click()
+  if (process.argv.includes('--groups')) {
+    await testGroups(browser, page, url, errors, codex && join(home, 'Parent/Child'))
+  } else {
+    await testNative(workspaceIds, button)
+  }
+  assert.deepEqual(errors, [])
+} catch (error) {
+  console.error(errors, await page?.locator('body').innerText({ timeout: 1000 }).catch(() => ''))
+  throw error
+} finally {
+  reply.resolve()
+  await browser?.close()
+  if (host?.exitCode === null) host.kill()
+  await exited
+  model.closeAllConnections()
+  await new Promise(resolve => model.close(resolve))
+  await rm(home, { recursive: true, force: true })
+}
+
+async function testNative(workspaceIds, button) {
   const row = name => page.locator('[data-row-key^="workspace:"]').filter({ has: page.getByText(name, { exact: true }) })
   const other = row('Other')
   const parent = row('Parent')
@@ -286,17 +324,5 @@ try {
   await pin(other, true).waitFor()
   await order('Other', 'Parent', 'Sibling', 'Child')
   await checkOrders(false, true)
-  assert.deepEqual(errors, [])
   console.log('通过 DSH Web 排序、置顶、菜单、键盘、刷新、树形、单列表、活动更新与停用验收')
-} catch (error) {
-  console.error(errors, await page?.locator('body').innerText({ timeout: 1000 }).catch(() => ''))
-  throw error
-} finally {
-  reply.resolve()
-  await browser?.close()
-  if (host?.exitCode === null) host.kill()
-  await exited
-  model.closeAllConnections()
-  await new Promise(resolve => model.close(resolve))
-  await rm(home, { recursive: true, force: true })
 }

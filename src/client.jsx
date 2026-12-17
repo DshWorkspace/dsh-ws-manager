@@ -1,26 +1,48 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { dismissAction, registerGroupMenus, treeActions } from './group-menu.jsx'
 import { workspacePreferences } from './preferences.js'
 import { withWorkspaceOrder } from './sidebar.jsx'
 
 const sidebar = 'sidebar.workspaces'
 const locale = 'dsh-ws-order'
 const labels = {
-  zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区' },
-  en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace' },
+  zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
+    groups: '按分组', create: '新建分组…', multi: '多选工作区', projects: '最近项目', sessions: '最近会话',
+    deleteGroup: '删除分组', rename: '重命名分组', name: '分组名称', cancel: '取消', confirm: '确定',
+    promote: '只删除分组，里面的项目和子分组将移到上一级。', root: '根层', child: '新建子分组…',
+    move: '移动到分组', copyTo: '创建副本到', deleteCopy: '删除副本', copy: '副本', pinGroup: '置顶分组', unpinGroup: '取消置顶分组',
+    hideProject: '从最近项目移除', hideSession: '从最近会话移除', selected: '已选 {count} 项', actions: '分组操作',
+    conflict: '分组已在其他页面更新，请重新操作。', saveFailed: '无法保存分组，请重试。', retry: '重试',
+    unavailable: '暂时无法连接共享分组', loading: '正在加载分组…', empty: '空分组', dropRoot: '移到根层',
+    emptyProjects: '这里会显示之后有新活动的项目', emptySessions: '这里会显示之后有新活动的会话',
+  },
+  en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace',
+    groups: 'By group', create: 'New group…', multi: 'Select workspaces', projects: 'Recent projects', sessions: 'Recent sessions',
+    deleteGroup: 'Delete group', rename: 'Rename group', name: 'Group name', cancel: 'Cancel', confirm: 'Confirm',
+    promote: 'Delete only this group. Its contents will move up one level.', root: 'Top level', child: 'New subgroup…',
+    move: 'Move to group', copyTo: 'Create copy in', deleteCopy: 'Delete copy', copy: 'Copy', pinGroup: 'Pin group', unpinGroup: 'Unpin group',
+    hideProject: 'Remove from recent projects', hideSession: 'Remove from recent sessions', selected: '{count} selected', actions: 'Group actions',
+    conflict: 'Groups changed elsewhere. Please try again.', saveFailed: 'Could not save groups. Please try again.', retry: 'Retry',
+    unavailable: 'Shared groups unavailable', loading: 'Loading groups…', empty: 'Empty group', dropRoot: 'Move to top level',
+    emptyProjects: 'Projects with new activity will appear here', emptySessions: 'Sessions with new activity will appear here',
+  },
 }
 
 export const inject = ['slots', 'locale', 'contextMenus', 'workspaces']
 
 /** 为浏览器侧栏及工作区菜单共享同一份偏好，不写入会话置顶或工作区登记表。 */
 export function apply(ctx) {
-  const preferences = workspacePreferences(ctx)
-  const { toggle } = preferences
   ctx.effect(() => ctx.locale.register(locale, labels))
   const t = ctx.locale.bind(locale)
+  const preferences = workspacePreferences(ctx, t)
+  const { toggle, groups } = preferences
+  registerGroupMenus(ctx, groups, t)
   ctx.effect(() => ctx.contextMenus.register({
     id: 'workspace-order.pin', target: 'workspace', order: 50,
-    observe: () => [preferences, ctx.locale],
-    resolve({ workspaceId }) {
+    observe: () => [preferences, groups, ctx.locale],
+    resolve({ workspaceId, treeNode, recent }) {
+      if (recent) return [dismissAction(groups, recent, t)]
+      if (treeNode) return treeActions(groups, treeNode, t)
       const pinned = preferences.getSnapshot().pinned.includes(workspaceId)
       return [{ id: 'pin', label: t(pinned ? 'unpin' : 'pin'), icon: { key: pinned ? 'workspace.unpin' : 'workspace.pin' },
         run: () => toggle(workspaceId) }]

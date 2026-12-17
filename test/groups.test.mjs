@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { changeGroups, groupDomain, InvalidChange } from '../src/groups.js'
+import { dropPosition, groupView, visibleNodes } from '../src/group-view.js'
+
+const items = (...keys) => keys.map(key => ({ key, aliases: [], pinned: false }))
+const sync = rows => ({ type: 'sync', rows })
+function setup(...keys) {
+  let tree = groupDomain().global.initial
+  function run(action, at = 10) {
+    const result = changeGroups(tree, action, at)
+    tree = result.tree
+    return result.reveal
+  }
+  run(sync(items(...keys)))
+  run({ type: 'view', grouped: true, order: 'manual' })
+  return { run, get tree() { return tree }, get nodes() { return tree.nodes },
+    original: key => tree.nodes.find(item => item.kind === 'workspace' && item.key === key),
+    sessionKey: id => 'source:' + id }
+}
+
+test('批量归组、嵌套、移动、提升子节点和无效操作的原子性', () => {
+  const model = setup('a', 'b', 'c')
+  const { run } = model
+  const [a, b, c] = model.nodes.map(item => item.id)
+  const group = run({ type: 'create', title: 'outer', parent: null })
+  run({ type: 'move', ids: [b, a], parent: group, title: ' inner ' })
+  const inner = model.original('b').parent
+  const before = structuredClone(model.tree)
+  for (const edit of [
+    { type: 'move', ids: [group], parent: inner },
+    { type: 'move', ids: [b, c], parent: 'projects' },
+    { type: 'move', ids: [a, 'missing'], title: 'bad', parent: null },
+    { type: 'move', ids: [a, a], parent: group },
+    { type: 'create', title: '  ', parent: null },
+    { type: 'copy', id: group, parent: null },
+    { type: 'delete', id: c },
+    { type: 'delete', id: 'sessions' },
+  ]) assert.throws(() => run(edit), InvalidChange)
+  assert.deepEqual(model.tree, before)
+  run({ type: 'delete', id: inner })
+  assert.deepEqual(model.nodes.filter(item => item.parent === group).map(item => item.key), ['b', 'a'])
+  run({ type: 'delete', id: group })
+  assert.deepEqual(model.nodes.filter(item => item.key).map(item => item.key), ['c', 'b', 'a'])
+  assert.deepEqual(groupDomain().global.schema.parse(model.tree), model.tree)
+})
+
+test('已有整理位置在别名归并时就地转为副本，旧身份再次上报不重复建行', () => {
+  const model = setup('alias', 'canonical')
+  const { run, original } = model
+  const a = original('alias').id
+  const b = original('canonical').id
+  run({ type: 'pin', id: a, pinned: true })
+  run({ type: 'move', ids: [b], parent: null, title: 'DSH' })
+  const copy = run({ type: 'copy', id: a, parent: null })
+  run({ type: 'smart', id: 'projects', shown: true })
+  run({ type: 'dismiss', id: 'projects', key: 'alias', activity: 50 })
+  const merged = sync([{ key: 'canonical', aliases: ['alias'], pinned: false }])
+  run(merged)
+  assert.equal(original('canonical').id, b)
+  assert.deepEqual(model.nodes.filter(item => item.kind === 'copy').map(item => [item.id, item.key, item.pinned]),
+    [[a, 'canonical', true], [copy, 'canonical', false]])
+  assert.deepEqual(model.nodes.find(item => item.id === 'projects').removed, { canonical: 50 })
+  const same = model.tree
+  run(merged)
+  run(sync(items('alias')))
+  assert.equal(model.tree, same)
+  run({ type: 'delete', id: copy })
+  assert.equal(original('canonical').id, b)
+})
+
+test('拖放保持置顶分区，隐藏的兄弟与离线目录保留，迟到的旧记录不能重新置顶', () => {
+  const model = setup('a', 'offline', 'b', 'c')
+  const { run, original } = model
+  const [a, , b, c] = model.nodes
+  run({ type: 'pin', id: a.id, pinned: true })
+  run({ type: 'pin', id: b.id, pinned: true })
+  const rows = ['a', 'b', 'c'].map(original)
+  const drop = dropPosition(rows, [a.id], original('c'), .9)
+  assert.equal(drop.anchor, c.id)
+  assert.equal(drop.after, false)
+  run({ type: 'move', ids: [a.id], drag: true, ...drop })
+  assert.deepEqual(model.nodes.filter(item => item.key).map(item => item.key), ['offline', 'b', 'a', 'c'])
+  run({ type: 'pin', id: a.id, pinned: false })
+  run(sync([{ key: 'a', aliases: [], pinned: true }]))
+  assert.equal(original('a').pinned, false)
+  assert.ok(original('offline'))
+})
+
+test('智能组起点、关闭后更新、移除与恢复、归档和来源筛选独立于副本和工作区创建时间', () => {
+  const model = setup('w', 'other')
+  const { run, original } = model
+  run({ type: 'copy', id: original('w').id, parent: null })
+  const byId = { chat: { updatedAt: 10 }, side: { origin: 'side', updatedAt: 70 },
+    draft: { blank: true, updatedAt: 8 }, archive: { updatedAt: 80 }, loose: { updatedAt: 11 } }
+  const data = { workspaces: [{ workspaceId: 'w', createdAt: new Date(200).toISOString(), sessionIds: ['chat', 'side', 'draft', 'archive'] },
+    { workspaceId: 'other', sessionIds: [], lastSessionActivityAt: 100 }],
+    list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: ['archive'] } }
+  const render = () => groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, 'draft')
+  function check(projects, sessions) {
+    const view = render()
+    assert.deepEqual(view.index.get('projects')?.children.map(child => child.row.workspaceId) ?? [], projects)
+    assert.deepEqual(view.recent.map(item => item.id), sessions)
+  }
+  run({ type: 'smart', id: 'projects', shown: true })
+  run({ type: 'smart', id: 'sessions', shown: true }, 12)
+  check([], [])
+  byId.chat.updatedAt = 14
+  byId.loose.updatedAt = 13
+  check(['w'], ['chat', 'loose'])
+  run({ type: 'dismiss', id: 'sessions', key: 'source:chat', activity: 14 }, 15)
+  check(['w'], ['loose'])
+  run({ type: 'dismiss', id: 'projects', key: 'w', activity: 14 }, 16)
+  byId.chat.updatedAt = 16
+  check([], ['chat', 'loose'])
+  run({ type: 'smart', id: 'projects', shown: false })
+  byId.draft.updatedAt = 30
+  run({ type: 'smart', id: 'projects', shown: true }, 40)
+  check(['w'], ['draft', 'chat', 'loose'])
+  data.list.ids = ['side', 'archive']
+  check([], [])
+  data.rowState.archivedFilter = 'only'
+  assert.equal(render().index.has('sessions'), false)
+})
+
+test('嵌套分组活动可穿透折叠，筛掉来源或仅看归档时不留下空分支', () => {
+  const model = setup('a', 'b')
+  const id = model.run({ type: 'create', parent: null, title: 'outer' })
+  model.run({ type: 'move', parent: id, ids: [model.original('a').id], title: 'inner' })
+  const data = { workspaces: ['a', 'b'].map(workspaceId => ({ workspaceId, sessionIds: [workspaceId] })),
+    list: { ids: ['a', 'b'], byId: { a: { updatedAt: 60 }, b: { updatedAt: 20 } } }, rowState: { archivedSessionIds: [] } }
+  const view = groupView(data, model, { tree: model.tree, order: 'updated', expansion: { [id]: false } })
+  assert.equal(view.roots[0].time, 60)
+  const b = model.original('b').id
+  assert.deepEqual(visibleNodes(view.roots, new Set([b]), true).map(item => item.id), [b])
+  assert.deepEqual(visibleNodes(view.roots, new Set([b]), false).map(item => item.id), [id, b])
+})
+
+test('首次采用当前页面手动顺序，此后新来源追加到根层，不覆盖另一端的调整', () => {
+  let tree = groupDomain().global.initial
+  for (const action of [
+    sync(items('a', 'b')), sync(items('late')),
+    { type: 'view', order: 'manual', grouped: true, keys: ['b', 'late', 'a'] },
+    sync(items('c', 'a', 'b')),
+    { type: 'view', order: 'updated', grouped: true, keys: ['c', 'b', 'a'] },
+  ]) tree = changeGroups(tree, action).tree
+  assert.equal(tree.order, 'manual')
+  assert.deepEqual(tree.nodes.filter(item => item.key).map(item => item.key), ['b', 'late', 'a', 'c'])
+})

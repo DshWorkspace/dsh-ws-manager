@@ -1,12 +1,12 @@
 {
   "name": "dsh-ws-order",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "icon": "./assets/workspace-order-icon.svg",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DshWorkspace/dsh-ws-order.git"
   },
-  "description": "DeepSeek Harness Web 侧栏工作区排序和置顶",
+  "description": "DeepSeek Harness Web 工作区分组、排序与置顶",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -20,6 +20,7 @@
   "files": [
     "assets/workspace-order-icon.svg",
     "src/host.js",
+    "src/groups.js",
     "dist/",
     "cordis.patch.yml",
     "manual/"
@@ -46,7 +47,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "esbuild test/order.test.mjs --bundle --platform=node --format=esm --outfile=.runtime/order.test.mjs && node --test .runtime/order.test.mjs",
+    "test": "esbuild test/order.test.mjs --bundle --platform=node --format=esm --outfile=.runtime/order.test.mjs && node --test .runtime/order.test.mjs test/groups.test.mjs",
     "test:web": "node test/web.mjs",
     "prepack": "npm run build",
     "package:plugin": "node scripts/package.mjs"
@@ -59,5 +60,8 @@
     "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.2",
     "esbuild": "0.27.4",
     "playwright-core": "1.64.1"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
   }
 }

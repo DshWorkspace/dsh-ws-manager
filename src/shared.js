@@ -1,0 +1,94 @@
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+
+/** 一个页面只保留一条变更流。当前页视图偏好只在首次连接时从 Host 恢复。 */
+export function sharedGroups(ctx, t) {
+  const url = new URL('api/workspace-groups', document.baseURI)
+  const state = createSnapshotStore({ online: false, grouped: false, order: 'updated', expansion: {}, multi: false })
+  const get = state.getSnapshot
+  const patch = change => state.set({ ...get(), ...change })
+  let source, pendingView, tail = Promise.resolve()
+  const life = new AbortController()
+
+  function receive(tree) {
+    const current = get().tree
+    if (current && current.revision > tree.revision) return
+    if (!current) {
+      const expansion = Object.fromEntries(tree.nodes.filter(item => item.expanded !== undefined)
+        .map(item => [item.id, item.expanded]))
+      if (tree.looseExpanded !== undefined) expansion[''] = tree.looseExpanded
+      patch({ tree, grouped: tree.grouped, order: tree.order, expansion, online: true, failed: false })
+    } else if (tree.revision !== current.revision || !get().online) patch({ tree, online: true, failed: false })
+  }
+  function connect() {
+    source?.close()
+    source = new EventSource(url)
+    source.onmessage = event => {
+      const enterView = pendingView
+      pendingView = undefined
+      receive(JSON.parse(event.data))
+      enterView?.()
+    }
+    source.onerror = () => patch({ online: false, failed: true })
+  }
+  ctx.effect(() => {
+    connect()
+    return () => { life.abort(); source.close() }
+  })
+
+  // 同一页面快速连续操作排队，外部变更不覆盖已捕获的编辑。目录同步可用最新快照重新尝试。
+  function submit(action, revision) {
+    const queued = tail.then(async () => {
+      if (life.signal.aborted) return false
+      if (!get().online) {
+        if (action.type !== 'sync') ctx.contextMenus.notify(t('unavailable'))
+        return false
+      }
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision: revision ?? get().tree.revision, action }), signal: life.signal })
+      if (response.status === 409) {
+        receive((await response.json()).tree)
+        if (action.type !== 'sync') ctx.contextMenus.notify(t('conflict'))
+        return false
+      }
+      if (!response.ok) throw new Error(String(response.status))
+      const { tree, reveal } = await response.json()
+      receive(tree)
+      if (action.type === 'view') patch({ order: tree.order, multi: false })
+      if (action.type === 'order' || action.drag && reveal) patch({ order: tree.order })
+      if (action.type === 'expand') patch({ expansion: { ...get().expansion, [action.id]: action.expanded } })
+      if (reveal) {
+        const index = new Map(tree.nodes.map(item => [item.id, item]))
+        const expansion = { ...get().expansion }
+        for (let id = index.get(reveal).parent; id; id = index.get(id).parent) expansion[id] = true
+        patch({ reveal, expansion, multi: false })
+      }
+      return true
+    }).catch(() => {
+      if (!life.signal.aborted) {
+        ctx.contextMenus.notify(t('saveFailed'))
+        patch({ online: false, failed: true })
+      }
+      return false
+    })
+    tail = queued
+    return queued
+  }
+
+  function enter(order, workspaceKeys) {
+    const { tree, online } = get()
+    patch({ grouped: true, order: tree?.initialized ? tree.order : order })
+    if (online) {
+      void submit({ type: 'view', grouped: true, order, keys: tree.initialized ? undefined : workspaceKeys() })
+    } else {
+      pendingView = () => enter(order, workspaceKeys)
+      connect()
+    }
+  }
+  function leave(order) {
+    pendingView = undefined
+    patch({ grouped: false, multi: false, dialog: null })
+    if (get().online) void submit({ type: 'view', grouped: false, order })
+  }
+
+  return { ...state, patch, submit, connect, enter, leave, menus: ctx.contextMenus }
+}

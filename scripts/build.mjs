@@ -13,6 +13,7 @@ await build({
   platform: 'browser',
   format: 'cjs',
   jsx: 'automatic',
+  loader: { '.css': 'text' },
   external: pkg.dsh.client.external,
   // tree.ts 同时提供搜索和工作区投影，搜索模块没有注册副作用，无需捆绑其模糊匹配器。
   plugins: [{

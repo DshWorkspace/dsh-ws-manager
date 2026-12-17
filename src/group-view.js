@@ -1,0 +1,118 @@
+import { latestActivity, sessionActivity, workspaceTime } from './order.js'
+
+function qualifies(group, key, time) {
+  return time > Math.max(group.since, group.removed[key] ?? 0)
+}
+
+/** 先把共享位置映射到当前来源，再做同级排序。筛选和折叠不会改变手动顺序或会话归属。 */
+export function groupView({ workspaces, list, rowState }, preferences, state, current) {
+  const { tree, order, expansion } = state
+  const activity = sessionActivity(list, rowState.archivedSessionIds)
+  const archived = rowState.archivedFilter === 'only'
+  const catalog = new Map()
+  for (const row of workspaces) {
+    const item = preferences.original(row.workspaceId)
+    if (item) catalog.set(item.key, { row, item, time: workspaceTime(row, activity) })
+  }
+  const index = new Map()
+  const siblings = new Map()
+  const accounts = new Map()
+  const recent = []
+  const add = item => {
+    index.set(item.id, item)
+    if (!siblings.has(item.parent)) siblings.set(item.parent, [])
+    siblings.get(item.parent).push(item)
+    if (item.row) accounts.set(item.id, item.row)
+  }
+  for (const node of tree.nodes) {
+    const entry = catalog.get(node.key)
+    if (node.kind === 'smart') {
+      if (!node.shown || archived) continue
+      if (node.id === 'projects') {
+        for (const [key, { row, item }] of catalog) {
+          const time = latestActivity(row, activity, false)
+          if (qualifies(node, key, time)) add({ id: 'recent-' + item.id, parent: node.id,
+            kind: 'project', row, time, recent: { id: node.id, key, activity: time } })
+        }
+      } else {
+        for (const [id, time] of activity) {
+          const key = preferences.sessionKey(id)
+          if (list.byId[id].blank && current !== id) continue
+          if (qualifies(node, key, time)) recent.push({ id, time, recent: { id: node.id, key, activity: time } })
+        }
+        recent.sort((a, b) => b.time - a.time)
+      }
+    } else if (node.kind !== 'group' && !entry) continue
+    add({ ...node, row: entry?.row, time: entry?.time })
+  }
+  // 原行优先，确保原生搜索定位不落到副本。尚待补齐的目录仍须参与原生会话归属核算。
+  const projected = []
+  for (const row of workspaces) {
+    const id = preferences.original(row.workspaceId)?.id
+    projected.push({ ...row, workspaceId: id ?? 'pending-' + row.workspaceId })
+  }
+  for (const [id, row] of accounts) {
+    if (index.get(id).kind !== 'workspace') projected.push({ ...row, workspaceId: id })
+  }
+
+  function arrange(parent) {
+    const rows = []
+    for (const item of siblings.get(parent) ?? []) {
+      if (!item.row) {
+        item.children = arrange(item.id)
+        const descendants = item.id === 'sessions' ? recent : item.children
+        item.time = descendants.length ? descendants.reduce((time, child) => Math.max(time, child.time), 0) : item.created
+      }
+      item.open = expansion[item.id] ?? !item.row
+      rows.push(item)
+    }
+    return rows.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)
+      || (order === 'updated' || parent === 'projects' ? b.time - a.time : 0))
+  }
+  return { roots: arrange(null), index, accounts, projected, recent }
+}
+
+/** 空归档分支不显示。原生树负责根据当前筛选判断一个工作区是否有可见归档。 */
+export function visibleNodes(roots, sections, archived) {
+  const result = []
+  function visit(items, depth) {
+    let any = false
+    for (const item of items) {
+      const start = result.length
+      if (item.row && !sections.has(item.id)) continue
+      result.push({ ...item, depth })
+      if (!item.row) {
+        const hasChildren = visit(item.children, depth + 1)
+        if (!hasChildren && archived) { result.pop(); continue }
+        if (!item.open) result.length = start + 1
+      }
+      any = true
+    }
+    return any
+  }
+  visit(roots, 0)
+  return result
+}
+
+/** 以显示顺序批量移动，锚点只取同一置顶分区内的可见兄弟。 */
+export function dropPosition(rows, ids, target, fraction) {
+  const moving = new Set(ids)
+  const index = new Map(rows.map(item => [item.id, item]))
+  if (ids.some(id => !index.has(id))) return
+  if (!target) return { parent: null, marker: 'root' }
+  const inside = target.kind === 'group' && fraction >= 0.25 && fraction <= 0.75
+  const parent = inside ? target.id : target.parent
+  if (target.recent || moving.has(target.id)) return
+  for (let id = parent; id; id = index.get(id)?.parent) if (moving.has(id)) return
+  if (inside) return { parent, marker: target.id, edge: 'inside' }
+  const flags = new Set(ids.map(id => index.get(id)?.pinned))
+  let anchor = target
+  let after = fraction > 0.5
+  if (!flags.has(target.pinned)) {
+    const pinned = flags.has(true)
+    const siblings = rows.filter(item => item.parent === parent && !moving.has(item.id) && !item.recent)
+    anchor = pinned ? siblings.find(item => !item.pinned) : siblings.findLast(item => item.pinned)
+    after = !pinned
+  }
+  return { parent, anchor: anchor.id, after, marker: anchor.id, edge: after ? 'after' : 'before' }
+}

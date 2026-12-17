@@ -1,0 +1,106 @@
+import { IconPinFillRegular, IconPinOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { cloneElement, useId } from 'react'
+import { GroupIcon, dismissAction } from './group-menu.jsx'
+import { WorkspacePin } from './pin.jsx'
+
+// 右键、键盘和省略号按钮必须带同一个位置。其余插件仍然收到原生 workspaceId。
+function menus(props, decorate, extra) {
+  return {
+    useContextMenu() {
+      const native = props.useContextMenu()
+      return { getTriggerProps: (target, ...args) => native.getTriggerProps(target && decorate(target), ...args) }
+    },
+    renderFactorySlot(name, options) {
+      if (name !== 'contextMenu.button') return props.renderFactorySlot(name, options)
+      const button = props.renderFactorySlot(name, { ...options, target: decorate(options.target) })
+      return <>{extra}{button}</>
+    },
+  }
+}
+
+function Dismiss({ groups, recent, t }) {
+  const action = dismissAction(groups, recent, t)
+  return <button type="button" className="wo-icon" title={action.label} aria-label={action.label}
+    onClick={event => { event.stopPropagation(); action.run() }}>×</button>
+}
+
+export function GroupHeader({ item, native, groups, toggle, t }) {
+  const { getTriggerProps } = native.useContextMenu()
+  const opener = useId()
+  const target = { kind: 'workspaceGroup', value: { id: item.id } }
+  const label = item.title ?? t(item.id)
+  const pinLabel = t(item.pinned ? 'unpinGroup' : 'pinGroup')
+  return <div className="wo-group" role="treeitem" data-row-key={'group:' + item.id} aria-expanded={item.open}
+    onClick={toggle} {...getTriggerProps(target, { onKeyDown(event) {
+      if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); toggle() }
+    } }, opener)}>
+    <span className="wo-symbol"><GroupIcon/><span aria-hidden="true">{item.open ? '▾' : '▸'}</span></span>
+    <span className="wo-title" title={label}>{label}</span>
+    <button type="button" className="wo-icon" aria-label={pinLabel} title={pinLabel} aria-pressed={item.pinned}
+      onClick={event => { event.stopPropagation(); groups.submit({ type: 'pin', id: item.id, pinned: !item.pinned }) }}>
+      {item.pinned ? <IconPinFillRegular size={14}/> : <IconPinOutlineRegular size={14}/>}
+    </button>
+    <span className="wo-more">{native.renderFactorySlot('contextMenu.button', { target, label: t('actions') + ' ' + label, size: 'row', opener })}</span>
+  </div>
+}
+
+export function WorkspaceHeader({ header, item, groups, toggle, t }) {
+  const { id, pinned, recent, row } = item
+  const decorate = target => ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id }) } })
+  const actions = recent ? <Dismiss groups={groups} recent={recent} t={t}/> :
+    <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')}
+      toggle={() => groups.submit({ type: 'pin', id, pinned: !pinned })}/>
+  return cloneElement(header, {
+    ...menus(header.props, decorate, actions),
+    group: { ...header.props.group, workspaceId: row.workspaceId,
+      key: item.kind === 'workspace' ? row.workspaceId : id },
+    dropWatermarks: () => header.props.dropWatermarks(key => key === id),
+    drag: undefined,
+    setGroupExpanded: (_, expanded) => toggle(expanded),
+  })
+}
+
+/** 原生 SessionNodeItem 负责状态、菜单、快捷操作和权限。动画键单独带位置，不改会话 ID。 */
+export function SessionRow({ element, rowKey, recent, groups, t }) {
+  const props = element.props
+  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }),
+    <Dismiss groups={groups} recent={recent} t={t}/>) : {}
+  if (recent) {
+    extra.drag = undefined
+    // 原生行内快捷操作和右键菜单分别注册。最近会话仍可归档，不能置顶或拖动。
+    extra.renderSlot = (name, owner, options) => props.renderSlot(name, owner,
+      name === 'sidebar.workspaces.session.row.action' ? { only: 'archive' } : options)
+  }
+  const card = element.type({ ...props, ...extra })
+  const anchor = card.props.anchor
+  const blank = recent && props.node.blank
+  const attributes = { 'data-row-key': rowKey }
+  if (recent) Object.assign(attributes, { draggable: false, onDragStart: undefined })
+  if (blank) {
+    Object.assign(attributes, extra.useContextMenu().getTriggerProps({ kind: 'recentSession', value: { recent } },
+      { onKeyDown: anchor.props.onKeyDown }))
+    attributes.children = <>{anchor.props.children}<Dismiss groups={groups} recent={recent} t={t}/></>
+  }
+  return cloneElement(card, { anchor: cloneElement(anchor, attributes) })
+}
+
+/** 独立的原生会话分区只接收最近成员，不影响未分组区域和真实工作区的手动会话顺序。 */
+export function RecentSessions({ Tree, native, recent, groups, t }) {
+  const ids = recent.map(item => item.id)
+  const tree = Tree({ ...native, list: { ...native.list, ids }, workspaces: [], ungroupedSessionIds: undefined,
+    rowState: { ...native.rowState, pinnedSessionIds: [] }, groupExpansion: { '': true }, nestWorkspaces: false,
+    revealSessionId: undefined, setGroupExpanded() {} })
+  const list = tree.props.children[1]
+  const section = list.props.children[1][0]
+  if (!section) return null
+  const [, , sessions, overflow] = section.props.children
+  const details = new Map(recent.map(item => [item.id, item.recent]))
+  const rowKeys = []
+  const rows = sessions.toSorted((a, b) => b.props.node.updatedAt - a.props.node.updatedAt).map(element => {
+    const rowKey = 'session:recent:' + element.key
+    rowKeys.push(rowKey)
+    return <SessionRow key={rowKey} rowKey={rowKey} element={element} recent={details.get(element.key)} groups={groups} t={t}/>
+  })
+  if (overflow) rowKeys.push('overflow:recent')
+  return cloneElement(list, { rowKeys }, rows, overflow && cloneElement(overflow, { 'data-row-key': 'overflow:recent' }))
+}

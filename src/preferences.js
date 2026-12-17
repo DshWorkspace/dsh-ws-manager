@@ -1,4 +1,5 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { sharedGroups } from './shared.js'
 import { migratePreferences, pageKey, preferenceKey, reconcilePins } from './order.js'
 
 function read(name) {
@@ -16,13 +17,18 @@ function initial(name) {
 }
 
 /** 持久化共享身份，向工作区视图和菜单投影当前页 ID。筛选和折叠不参与迁移。 */
-export function workspacePreferences(ctx) {
+export function workspacePreferences(ctx, t) {
+  const groups = sharedGroups(ctx, t)
   const { mode = 'dsh', workspaceCache } = globalThis.__DSH_CODEX_WEB_MODE__ ?? {}
   const name = preferenceKey(document.baseURI, workspaceCache)
   const saved = createSnapshotStore(initial(name), { persist: { name } })
   const view = createSnapshotStore({ orderBy: 'updated', pinned: [] })
   const list = ctx.workspaces.list
-  let keys
+  let keys, syncing, recorded
+  let stopped = false
+  let originals = new Map()
+  // 聚合页和独立 ACP 页已经带来源前缀。独立 Codex 的裸 ID 与聚合页的 codex:ID 等价。
+  const sessionKey = id => mode === 'codex' && !globalThis.__DSH_CODEX_WEB_MODE__?.standalone ? 'codex:' + id : id
   const key = id => keys?.get(id)?.workspaceId ?? pageKey(mode, id)
   function refresh() {
     const { orderBy, pinned, unpinned } = saved.getSnapshot()
@@ -34,8 +40,36 @@ export function workspacePreferences(ctx) {
         return
       }
     }
+    const { tree, online } = groups.getSnapshot()
+    if (recorded !== tree) {
+      recorded = tree
+      originals = new Map()
+      for (const item of tree?.nodes ?? []) {
+        if (item.kind !== 'workspace') continue
+        for (const name of [item.key, ...item.aliases]) originals.set(name, item)
+      }
+    }
     const active = new Set(pinned)
-    const ids = items.map(row => row.workspaceId).filter(id => active.has(key(id)))
+    const ids = items.map(row => row.workspaceId).filter(id => originals.get(key(id))?.pinned ?? active.has(key(id)))
+    if (online && !syncing && !stopped) {
+      const rows = items.filter(row => !row.preview).map(({ workspaceId }) => {
+        const identity = key(workspaceId)
+        return { key: identity, pinned: active.has(identity), aliases: keys?.get(workspaceId)?.workspaceAliases ?? [] }
+      })
+      // 同一快照中有独立行的身份不能作为其他行的别名回传。
+      const names = new Set(rows.map(row => row.key))
+      for (const row of rows) row.aliases = row.aliases.filter(alias => !names.has(alias))
+      const missing = rows.some(row => {
+        const item = originals.get(row.key)
+        return !item || row.aliases.some(alias => originals.get(alias) !== item)
+      })
+      if (missing) {
+        syncing = groups.submit({ type: 'sync', rows }).then(() => {
+          syncing = undefined
+          if (!stopped && groups.getSnapshot().tree !== tree) refresh()
+        })
+      }
+    }
     const previous = view.getSnapshot()
     if (orderBy !== previous.orderBy || ids.length !== previous.pinned.length || ids.some((id, i) => id !== previous.pinned[i])) {
       view.set({ orderBy, pinned: ids })
@@ -44,6 +78,7 @@ export function workspacePreferences(ctx) {
   ctx.effect(() => {
     const stop = saved.subscribe(refresh)
     const stopList = list.subscribe(refresh)
+    const stopGroup = groups.subscribe(refresh)
     const sync = event => {
       if (event.key !== name) return
       const current = read(name)
@@ -51,7 +86,7 @@ export function workspacePreferences(ctx) {
     }
     window.addEventListener('storage', sync)
     refresh()
-    return () => { stop(); stopList(); window.removeEventListener('storage', sync) }
+    return () => { stopped = true; stop(); stopList(); stopGroup(); window.removeEventListener('storage', sync) }
   })
   ctx.inject(['workspacePreferenceKeys'], scope => scope.effect(() => {
     const stop = scope.workspacePreferenceKeys.observe(value => { keys = value; refresh() })
@@ -60,19 +95,13 @@ export function workspacePreferences(ctx) {
   return {
     ...view,
     setOrderBy(orderBy) { saved.update(state => { state.orderBy = orderBy }) },
+    groups, sessionKey,
+    original: id => originals.get(key(id)),
+    workspaceKeys: () => list.getSnapshot().items.filter(row => !row.preview).map(row => key(row.workspaceId)),
     toggle(id) {
-      const target = key(id)
-      saved.update(state => {
-        const index = state.pinned.indexOf(target)
-        if (index === -1) {
-          state.pinned.push(target)
-          state.unpinned = state.unpinned.filter(item => item !== target)
-        } else {
-          state.pinned.splice(index, 1)
-          // 某些旧来源可能在本次取消之后才首次返回。
-          state.unpinned.push(target)
-        }
-      })
+      const item = originals.get(key(id))
+      if (!item || !groups.getSnapshot().online) return ctx.contextMenus.notify(t('unavailable'))
+      return groups.submit({ type: 'pin', id: item.id, pinned: !item.pinned })
     },
   }
 }

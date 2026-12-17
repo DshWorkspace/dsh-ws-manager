@@ -26,27 +26,37 @@ export function migratePreferences(base, names, read) {
   return { orderBy: saved.get('aggregate') ?? saved.get('dsh') ?? saved.values().next().value ?? 'updated', pinned, unpinned: [] }
 }
 
+/** 统一主会话的活动口径，保留切离草稿的创建时间。 */
+export function sessionActivity(list, archivedSessionIds) {
+  const activity = new Map()
+  const archived = new Set(archivedSessionIds)
+  for (const id of list.ids) {
+    const session = list.byId[id]
+    if (!session || archived.has(id) || session.origin === 'side' || session.origin === 'subagent') continue
+    if (Number.isFinite(session.updatedAt) && session.updatedAt > 0) activity.set(id, session.updatedAt)
+  }
+  return activity
+}
+
+/** 缓存预览仅用于排序，不能让历史记录进入智能组。 */
+export function latestActivity(row, activity, preview = true) {
+  let time = preview && Number.isFinite(row.lastSessionActivityAt) ? Math.max(0, row.lastSessionActivityAt) : 0
+  for (const id of row.sessionIds) time = Math.max(time, activity.get(id) ?? 0)
+  return time
+}
+
+export function workspaceTime(row, activity) {
+  return latestActivity(row, activity) || Math.max(0, Date.parse(row.createdAt) || 0)
+}
+
 /** 按工作区活动及置顶给出显示顺序，原生树仍以来源顺序建立父子关系及拖放锚点。 */
 export function orderWorkspaces(rows, list, archivedSessionIds, { orderBy = 'updated', pinned = [] }) {
   if (orderBy === 'manual' && !pinned.length) return rows
   const pins = new Set(pinned)
   const latest = new Map()
   if (orderBy === 'updated') {
-    // 原生树只显示当前草稿。活动按来源筛选后的完整清单计算，切走不应撤销草稿的创建时间。
-    const included = new Set(list.ids)
-    for (const id of archivedSessionIds) included.delete(id)
-    for (const row of rows) {
-      // 聚合来源未到齐时可附上上次确认的同一组活动，完整列表会撤掉预览。
-      let time = Number.isFinite(row.lastSessionActivityAt) ? Math.max(0, row.lastSessionActivityAt) : 0
-      for (const id of row.sessionIds) {
-        if (!included.has(id)) continue
-        const session = list.byId[id]
-        if (!session || session.origin === 'side' || session.origin === 'subagent') continue
-        if (Number.isFinite(session.updatedAt)) time = Math.max(time, session.updatedAt)
-      }
-      // 后补登记不能盖过已有对话的时间，改名等操作也会更新工作区的 updatedAt。
-      latest.set(row, time || Math.max(0, Date.parse(row.createdAt) || 0))
-    }
+    const activity = sessionActivity(list, archivedSessionIds)
+    for (const row of rows) latest.set(row, workspaceTime(row, activity))
   }
   // 原地排序会改写来源顺序。相同时间和无活动行依靠稳定排序恢复手动顺序。
   return rows.toSorted((a, b) => Number(pins.has(b.workspaceId)) - Number(pins.has(a.workspaceId))
