@@ -40,9 +40,9 @@ export function apply(ctx) {
   ctx.effect(() => ctx.contextMenus.register({
     id: 'workspace-order.pin', target: 'workspace', order: 50,
     observe: () => [preferences, groups, ctx.locale],
-    resolve({ workspaceId, treeNode, recent }) {
+    resolve({ workspaceId, treeNode, recent, selection }) {
       if (recent) return [dismissAction(groups, recent, t)]
-      if (treeNode) return treeActions(groups, treeNode, t)
+      if (treeNode) return treeActions(groups, treeNode, t, selection)
       const pinned = preferences.getSnapshot().pinned.includes(workspaceId)
       return [{ id: 'pin', label: t(pinned ? 'unpin' : 'pin'), icon: { key: pinned ? 'workspace.unpin' : 'workspace.pin' },
         run: () => toggle(workspaceId) }]

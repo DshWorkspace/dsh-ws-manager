@@ -44,9 +44,10 @@ export function GroupHeader({ item, native, groups, toggle, t }) {
   </div>
 }
 
-export function WorkspaceHeader({ header, item, groups, toggle, t }) {
+export function WorkspaceHeader({ header, item, groups, toggle, selection, t }) {
   const { id, pinned, recent, row } = item
-  const decorate = target => ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id }) } })
+  const decorate = target => ({ ...target, value: { ...target.value,
+    ...(recent ? { recent } : { treeNode: id, ...(selection ? { selection } : {}) }) } })
   const actions = recent ? <Dismiss groups={groups} recent={recent} t={t}/> :
     <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')}
       toggle={() => groups.submit({ type: 'pin', id, pinned: !pinned })}/>

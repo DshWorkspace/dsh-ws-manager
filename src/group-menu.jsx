@@ -105,16 +105,17 @@ export function dismissAction(groups, recent, t) {
     run: () => groups.submit({ type: 'dismiss', ...recent }) }
 }
 
-export function treeActions(groups, id, t) {
+export function treeActions(groups, id, t, selection) {
   const { tree, online } = groups.getSnapshot()
   const item = tree?.nodes.find(node => node.id === id)
   if (!item || !online) return []
   const isGroup = item.kind === 'group'
   const pin = item.pinned ? 'unpin' : 'pin'
+  const moving = selection?.includes(id) ? selection : [id]
   const actions = [
     { id: 'pin', label: t(isGroup || item.kind === 'smart' ? pin + 'Group' : pin), icon: { key: 'workspace.' + pin },
       run: () => groups.submit({ type: 'pin', id, pinned: !item.pinned }) },
-    { id: 'move', label: t('move'), children: destinations(groups, [id], false, t) },
+    { id: 'move', label: t('move'), children: destinations(groups, moving, false, t) },
   ]
   if (isGroup) {
     const deletion = { type: 'delete', id }

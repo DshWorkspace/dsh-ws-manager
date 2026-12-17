@@ -166,7 +166,8 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
         {multi && selectable && <input type="checkbox" checked={active} readOnly aria-label={item.row.title}
           onClick={event => select(key, event.shiftKey)}/>}
         <div className="wo-project">
-          <WorkspaceHeader header={header} item={item} groups={groups} toggle={value => expand(key, value)} t={t}/>
+          <WorkspaceHeader header={header} item={item} groups={groups} toggle={value => expand(key, value)}
+            selection={active ? ids : undefined} t={t}/>
           {copy && <span className="wo-copy" title={t('copy')} aria-label={t('copy')} role="img">
             <svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" fill="var(--dsw-specific-sidebar-fill)" strokeWidth="1.4">
               <rect x="1" y="1" width="7" height="7" rx="1"/><rect x="4" y="4" width="7" height="7" rx="1"/>
