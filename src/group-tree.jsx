@@ -37,7 +37,7 @@ function useSelection(groups, multi, visible) {
   return { ids, select }
 }
 
-function useTreeDrag(visible, selected, groups, state) {
+function useTreeDrag(visible, groups, state) {
   const pressed = useRef()
   const drag = useRef()
   const [marker, setMarker] = useState(null)
@@ -46,7 +46,7 @@ function useTreeDrag(visible, selected, groups, state) {
     drag.current = undefined
     setMarker(null)
   }
-  function handlers(item) {
+  function handlers(item, selection) {
     if (item?.recent || !state.online) return {}
     function position(e) {
       if (!drag.current) return
@@ -58,8 +58,7 @@ function useTreeDrag(visible, selected, groups, state) {
       onPointerDownCapture(e) {
         if (!item || e.button !== 0) return
         // 按下到开始拖动之间，滚动或活动排序可能把另一行移到指针下。
-        const ids = selected.includes(item.id) ? selected : [item.id]
-        pressed.current = { id: item.id, ids, revision: state.tree.revision }
+        pressed.current = { id: item.id, ids: selection ?? [item.id], revision: state.tree.revision }
       },
       onPointerUp() { pressed.current = undefined },
       onDragStart(e) {
@@ -131,7 +130,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
   const byId = new Map(sections.map(section => [section.key, section]))
   const visible = visibleNodes(roots, byId, native.rowState.archivedFilter === 'only')
   const { ids, select } = useSelection(groups, multi, visible)
-  const { marker, handlers } = useTreeDrag(visible, ids, groups, state)
+  const { marker, handlers } = useTreeDrag(visible, groups, state)
   const rowKeys = []
 
   useLayoutEffect(() => {
@@ -154,9 +153,11 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
     const selectable = item && !item.recent
     const copy = item?.kind === 'copy'
     const active = ids.includes(key)
+    // 行菜单与拖动只在操作已选行时使用整批可见位置。
+    const selection = active ? ids : undefined
     const heading = !item ? cloneElement(header, { setGroupExpanded: expand }) :
       <div className="wo-heading" data-position={key} data-edge={marker?.marker === key ? marker.edge : undefined}
-        data-selected={active || undefined} {...handlers(item)}
+        data-selected={active || undefined} {...handlers(item, selection)}
         onClickCapture={event => {
           if (!selectable || !(event.ctrlKey || event.metaKey || event.shiftKey) || event.target.closest('button,input')) return
           event.preventDefault()
@@ -167,7 +168,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
           onClick={event => select(key, event.shiftKey)}/>}
         <div className="wo-project">
           <WorkspaceHeader header={header} item={item} groups={groups} toggle={value => expand(key, value)}
-            selection={active ? ids : undefined} t={t}/>
+            selection={selection} t={t}/>
           {copy && <span className="wo-copy" title={t('copy')} aria-label={t('copy')} role="img">
             <svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" fill="var(--dsw-specific-sidebar-fill)" strokeWidth="1.4">
               <rect x="1" y="1" width="7" height="7" rx="1"/><rect x="4" y="4" width="7" height="7" rx="1"/>

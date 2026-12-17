@@ -77,6 +77,8 @@ export function GroupDialog({ groups, dialog: { action, name, revision }, t }) {
 function destinations(groups, ids, copy, t) {
   const { tree: { nodes, revision } } = groups.getSnapshot()
   const index = new Map(nodes.map(item => [item.id, item]))
+  // 菜单保留打开时的选区。远端删除其中一行后，不能只对剩余行执行原来的批量操作。
+  if (ids.some(id => !index.has(id))) return []
   const parents = new Set(ids.map(id => index.get(id).parent))
   const action = copy ? { type: 'copy', id: ids[0] } : { type: 'move', ids }
   const choices = [{ id: null, label: t('root') }]
@@ -105,18 +107,18 @@ export function dismissAction(groups, recent, t) {
     run: () => groups.submit({ type: 'dismiss', ...recent }) }
 }
 
-export function treeActions(groups, id, t, selection) {
+export function treeActions(groups, id, t, moveIds = [id]) {
   const { tree, online } = groups.getSnapshot()
   const item = tree?.nodes.find(node => node.id === id)
   if (!item || !online) return []
   const isGroup = item.kind === 'group'
   const pin = item.pinned ? 'unpin' : 'pin'
-  const moving = selection?.includes(id) ? selection : [id]
+  const moves = destinations(groups, moveIds, false, t)
   const actions = [
     { id: 'pin', label: t(isGroup || item.kind === 'smart' ? pin + 'Group' : pin), icon: { key: 'workspace.' + pin },
       run: () => groups.submit({ type: 'pin', id, pinned: !item.pinned }) },
-    { id: 'move', label: t('move'), children: destinations(groups, moving, false, t) },
   ]
+  if (moves.length) actions.push({ id: 'move', label: t('move'), children: moves })
   if (isGroup) {
     const deletion = { type: 'delete', id }
     actions.push({ id: 'create', label: t('child'), run: () => openDialog(groups, { type: 'create', parent: id }) },
@@ -136,8 +138,7 @@ export function registerGroupMenus(ctx, groups, t) {
     id: 'workspace-order.groups', target, order: 50, resolve, observe: () => [groups, ctx.locale],
   }))
   register('workspaceGroup', ({ id }) => treeActions(groups, id, t))
-  register('workspaceBatch', ({ ids }) => ids.every(id => groups.getSnapshot().tree.nodes.some(node => node.id === id))
-    ? destinations(groups, ids, false, t) : [])
+  register('workspaceBatch', ({ ids }) => destinations(groups, ids, false, t))
   // 智能会话沿用已获授权的原生动作，仅在此处去除会话置顶。菜单关闭时释放本次解析。
   register('recentSession', async ({ target, recent }, signal) => {
     if (!target) return [dismissAction(groups, recent, t)]
