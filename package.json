@@ -1,6 +1,10 @@
 {
-  "name": "dsh-workspace-order",
+  "name": "dsh-ws-order",
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DshWorkspace/dsh-ws-order.git"
+  },
   "description": "DeepSeek Harness Web 侧栏工作区排序和置顶",
   "type": "module",
   "engines": {
