@@ -19,16 +19,35 @@ function ids(rows) {
   return rows.map(row => row.workspaceId)
 }
 
-test('无有效活动的组排在最后，主会话按最新活动排序，忽略空草稿、侧会话和归档', () => {
+test('主会话及草稿按最新活动排序，忽略侧会话、子智能体和归档', () => {
   const sessions = list(session('old', 10), session('new', 20), session('fork', 40, { parentId: 'old', origin: 'fork' }),
-    session('blank', 80, { blank: true, retainedBy: { mainView: 1 } }), session('side', 70, { origin: 'side' }),
+    session('blank', 30, { blank: true, retainedBy: { mainView: 1 } }), session('side', 70, { origin: 'side' }),
     session('sub', 60, { origin: 'subagent' }), session('archive', 50), session('unknown', NaN))
   const rows = Object.freeze([row('empty', 'absent', 'unknown'), row('early', 'old', 'side', 'sub', 'archive', 'blank'),
     row('same', 'new'), row('last', 'new', 'fork'), row('another')])
   const ordered = orderWorkspaces(rows, sessions, ['archive'], {})
-  assert.deepEqual(ids(ordered), ['last', 'same', 'early', 'empty', 'another'])
+  assert.deepEqual(ids(ordered), ['last', 'early', 'same', 'empty', 'another'])
   assert.equal(ordered[0], rows[3])
   assert.deepEqual(rows[3].sessionIds, ['new', 'fork'])
+})
+
+test('仅在没有活动时按工作区创建时间排，忽略改名时间和无效时间', () => {
+  const at = ms => new Date(ms).toISOString()
+  const rows = [{ ...row('unknown'), createdAt: 'invalid' }, { ...row('old'), createdAt: at(10), updatedAt: at(70) },
+    { ...row('chat', 'chat'), createdAt: at(60) }, { ...row('new'), createdAt: at(30) },
+    { ...row('cached'), createdAt: at(50), lastSessionActivityAt: 15 }]
+  const sessions = list(session('chat', 20))
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], {})), ['new', 'chat', 'cached', 'old', 'unknown'])
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], { pinned: ['old'] })), ['old', 'new', 'chat', 'cached', 'unknown'])
+  assert.equal(orderWorkspaces(rows, sessions, [], { orderBy: 'manual' }), rows)
+})
+
+test('切离草稿保留活动，筛掉该来源或归档草稿后只看其余会话', () => {
+  const sessions = list(session('chat', 10), session('other', 20), session('draft', 30, { blank: true }))
+  const rows = [row('other', 'other'), row('merged', 'chat', 'draft')]
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], {})), ['merged', 'other'])
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, ['draft'], {})), ['other', 'merged'])
+  assert.deepEqual(ids(orderWorkspaces(rows, { ...sessions, ids: ['chat', 'other'] }, [], {})), ['other', 'merged'])
 })
 
 test('置顶与普通工作区分别排序，时间相同与手动模式保留来源顺序', () => {

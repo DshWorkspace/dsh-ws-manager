@@ -207,8 +207,11 @@ try {
   await order('Other', 'Parent', 'Child', 'Sibling', 'Folder 0', 'Folder 1', 'Folder 2', 'Folder 3', 'Folder 5', 'Folder 4')
   await options.click()
   await page.getByText('Last updated', { exact: true }).last().click()
+  await order('Other', 'Parent', 'Child')
   await child.hover()
   await button('New session in Child', child).click()
+  // 还没有输入或发送消息时，新草稿就应该提升工作区，置顶仍在前面。
+  await order('Other', 'Child', 'Parent')
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
   await editor.pressSequentially('Local test')

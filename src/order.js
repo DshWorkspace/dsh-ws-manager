@@ -1,5 +1,3 @@
-import { visibleSessionIds } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
-
 /** 连接和 Profile 共享显示偏好。手动排列仍由各页的原生服务保存。 */
 export function preferenceKey(base, profile) {
   return 'dsh.workspace-order.v2.' + JSON.stringify([new URL('./', base).href, profile])
@@ -34,18 +32,20 @@ export function orderWorkspaces(rows, list, archivedSessionIds, { orderBy = 'upd
   const pins = new Set(pinned)
   const latest = new Map()
   if (orderBy === 'updated') {
-    // 沿用来源筛选后的主会话集合。原生会额外展示当前空草稿，它不代表实际活动。
-    const visible = new Set(visibleSessionIds(list, archivedSessionIds, 'default'))
+    // 原生树只显示当前草稿。活动按来源筛选后的完整清单计算，切走不应撤销草稿的创建时间。
+    const included = new Set(list.ids)
+    for (const id of archivedSessionIds) included.delete(id)
     for (const row of rows) {
       // 聚合来源未到齐时可附上上次确认的同一组活动，完整列表会撤掉预览。
-      // ACP 等来源以 0 表示缺失时间，和空工作区使用相同的排序基准。
       let time = Number.isFinite(row.lastSessionActivityAt) ? Math.max(0, row.lastSessionActivityAt) : 0
       for (const id of row.sessionIds) {
-        if (!visible.has(id)) continue
-        const { blank, updatedAt } = list.byId[id]
-        if (!blank && Number.isFinite(updatedAt)) time = Math.max(time, updatedAt)
+        if (!included.has(id)) continue
+        const session = list.byId[id]
+        if (!session || session.origin === 'side' || session.origin === 'subagent') continue
+        if (Number.isFinite(session.updatedAt)) time = Math.max(time, session.updatedAt)
       }
-      latest.set(row, time)
+      // 后补登记不能盖过已有对话的时间，改名等操作也会更新工作区的 updatedAt。
+      latest.set(row, time || Math.max(0, Date.parse(row.createdAt) || 0))
     }
   }
   // 原地排序会改写来源顺序。相同时间和无活动行依靠稳定排序恢复手动顺序。
