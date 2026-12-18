@@ -237,6 +237,16 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await main.getByText('Order verified.', { exact: true }).first().waitFor()
   const recent = page.locator('[data-row-key^="session:recent:"]')
   await recent.first().waitFor()
+  const spacing = await recent.last().evaluate(async row => {
+    await Promise.allSettled(row.getAnimations().map(a => a.finished))
+    const list = row.closest('[role=tree]')
+    const tree = row.closest('.wo-tree').querySelector('[role=tree]')
+    return {
+      afterSession: list.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom,
+      sidebarBottom: getComputedStyle(tree).paddingBottom,
+    }
+  })
+  assert.deepEqual(spacing, { afterSession: 0, sidebarBottom: '16px' }, '仅侧栏末尾为渐隐留白')
   await recent.first().hover()
   await button('Remove from recent sessions', recent.first()).waitFor()
   assert.equal(await button('Pin session', recent.first()).count(), 0)

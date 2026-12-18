@@ -128,5 +128,6 @@ export function RecentSessions({ Tree, native, recent, groups, t }) {
     return <SessionRow key={rowKey} rowKey={rowKey} element={element} recent={details.get(element.key)} groups={groups} t={t}/>
   })
   if (overflow) rowKeys.push('overflow:recent')
-  return cloneElement(list, { rowKeys }, rows, overflow && cloneElement(overflow, { 'data-row-key': 'overflow:recent' }))
+  // 复用行动画，只有最外层列表需要为侧栏底部的渐隐留白。
+  return cloneElement(list, { rowKeys, className: '' }, rows, overflow && cloneElement(overflow, { 'data-row-key': 'overflow:recent' }))
 }
