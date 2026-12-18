@@ -1,4 +1,4 @@
-# <img src="assets/workspace-order-icon.svg" width="30" height="30" alt=""> DSH Workspace Order
+# <img src="assets/workspace-manager-icon.svg" width="30" height="30" alt=""> DSH Workspace Manager
 
 在 DeepSeek Harness Web 的「视图选项」里选择「按分组」，把不同路径的工作区放进同一个分组。支持嵌套、多选移动、工作区副本，以及可选的「最近项目」和「最近会话」。同一个 Host 上的设备共享分组和置顶。
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import pkg from '../package.json' with { type: 'json' }
 
 // 以真实工作区为准，比较可点击区域和可用标题宽度，透明但仍占位的按钮也会被发现。
 async function headerLayout(row) {
@@ -621,7 +622,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     await page.keyboard.press('Escape')
     await row('Other').locator('button[aria-label="Pin workspace"]').waitFor({ state: 'attached' })
     await button('Plugins').click()
-    const plugin = page.locator('[data-plugin-package="dsh-ws-order"]')
+    const plugin = page.locator(`[data-plugin-package="${pkg.name}"]`)
+    await text('Workspace Manager', plugin).waitFor()
     await plugin.getByRole('switch').click()
     await page.locator('.wo-tree').waitFor({ state: 'detached' })
     await plugin.getByRole('switch').click()

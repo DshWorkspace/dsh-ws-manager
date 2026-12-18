@@ -1,12 +1,12 @@
 {
   "name": "dsh-ws-order",
-  "version": "0.2.10",
-  "icon": "./assets/workspace-order-icon.svg",
+  "version": "0.1.0",
+  "icon": "./assets/workspace-manager-icon.svg",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DshWorkspace/dsh-ws-order.git"
   },
-  "description": "DeepSeek Harness Web 工作区分组、排序与置顶",
+  "description": "DeepSeek Harness Web 工作区管理，支持分组、副本、排序、置顶和最近列表",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -15,10 +15,12 @@
     ".": "./src/host.js",
     "./client": "./dist/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
-    "assets/workspace-order-icon.svg",
+    "assets/workspace-manager-icon.svg",
+    "locale/",
     "src/host.js",
     "src/groups.js",
     "dist/",
