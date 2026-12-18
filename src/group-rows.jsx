@@ -137,25 +137,3 @@ export function SessionRow({ element, rowKey, recent, groups, t }) {
   }
   return cloneElement(card, { anchor: cloneElement(anchor, attributes) })
 }
-
-/** 独立的原生会话分区只接收最近成员，不影响未分组区域和真实工作区的手动会话顺序。 */
-export function RecentSessions({ Tree, native, recent, groups, t }) {
-  const ids = recent.map(item => item.id)
-  const tree = Tree({ ...native, list: { ...native.list, ids }, workspaces: [], ungroupedSessionIds: undefined,
-    rowState: { ...native.rowState, pinnedSessionIds: [] }, groupExpansion: { '': true }, nestWorkspaces: false,
-    revealSessionId: undefined, setGroupExpanded() {} })
-  const list = tree.props.children[1]
-  const section = list.props.children[1][0]
-  if (!section) return null
-  const [, , sessions, overflow] = section.props.children
-  const details = new Map(recent.map(item => [item.id, item.recent]))
-  const rowKeys = []
-  const rows = sessions.toSorted((a, b) => b.props.node.updatedAt - a.props.node.updatedAt).map(element => {
-    const rowKey = 'session:recent:' + element.key
-    rowKeys.push(rowKey)
-    return <SessionRow key={rowKey} rowKey={rowKey} element={element} recent={details.get(element.key)} groups={groups} t={t}/>
-  })
-  if (overflow) rowKeys.push('overflow:recent')
-  // 复用行动画，只有最外层列表需要为侧栏底部的渐隐留白。
-  return cloneElement(list, { rowKeys, className: '' }, rows, overflow && cloneElement(overflow, { 'data-row-key': 'overflow:recent' }))
-}

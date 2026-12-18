@@ -2,7 +2,7 @@ import { currentRowSessionId } from '@deepseek-ai/dsh-client-ui-workspace/src/cl
 import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { dropPosition, groupView, visibleNodes } from './group-view.js'
 import { GroupDialog } from './group-menu.jsx'
-import { GroupHeader, RecentSessions, SessionRow, WorkspaceHeader } from './group-rows.jsx'
+import { GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
 import styles from './groups.css'
 
 function useSelection(groups, multi, visible) {
@@ -107,6 +107,23 @@ export function GroupStatus({ groups, state, t }) {
     {state.failed && <button type="button" onClick={groups.connect}>{t('retry')}</button>}</div>
 }
 
+// 只在原生树内投影最近会话的成员顺序，不登记工作区。未分组分区在没有成员时会消失，
+// 固定的分区让空列表、折叠和展开共用同一个标题和间距，布局和动画仍交给整棵树。
+function useRecentSection(Tree, native, recent) {
+  const ids = recent.map(item => item.id)
+  const tree = Tree({ ...native, list: { ...native.list, ids }, workspaces: [{ workspaceId: 'recent', sessionIds: ids }],
+    rowState: { ...native.rowState, pinnedSessionIds: [] }, groupExpansion: { recent: true }, nestWorkspaces: false,
+    revealSessionId: undefined, setGroupExpanded() {} })
+  const list = tree.props.children[1]
+  const section = list.props.children[1][0]
+  // 折叠、隐藏或移空后，下次展开从原生默认条数开始。
+  const drop = section?.props.children[0].props.dropWatermarks
+  useLayoutEffect(() => {
+    if (!recent.length) drop?.(key => key === 'recent')
+  }, [recent.length, drop])
+  return [section, list.props.resetKey]
+}
+
 /** 用位置 ID 隔开原生树中的会话拖动与“显示更多”。发往来源的操作换回真实工作区 ID。 */
 export function GroupTree({ Tree, native, preferences, state, t }) {
   const { groups } = preferences
@@ -126,6 +143,8 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
   const [empty, sections] = list.props.children
   const byId = new Map(sections.map(section => [section.key, section]))
   const visible = visibleNodes(roots, byId, native.rowState.archivedFilter === 'only')
+  const showRecent = visible.some(item => item.id === 'sessions' && item.open)
+  const [recentSection, recentReset] = useRecentSection(Tree, native, showRecent ? recent : [])
   const { ids, select } = useSelection(groups, multi, visible)
   const { marker, handlers } = useTreeDrag(visible, groups, state)
   const rowKeys = []
@@ -143,8 +162,25 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
     groups.patch({ reveal: undefined })
   }, [reveal, groups])
 
+  // 原生分区直接包含标题、会话和展开按钮。只有分区本身有层级，行距由 DSH 控制。
+  function sessionSection(section, heading, item) {
+    const [, , sessions, overflow] = section.props.children
+    const details = section === recentSection && item.open ? new Map(recent.map(item => [item.id, item.recent])) : null
+    // 原生会话把当前草稿提到最前，最近会话只按活动时间排序。
+    const ordered = details ? sessions.toSorted((a, b) => b.props.node.updatedAt - a.props.node.updatedAt) : sessions
+    const children = ordered.map(element => {
+      const rowKey = 'session:' + section.key + ':' + element.key
+      rowKeys.push(rowKey)
+      return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details?.get(element.key)} groups={groups} t={t}/>
+    })
+    const content = details && !details.size ? <div className="wo-empty">{t('emptySessions')}</div> : children
+    if (overflow) rowKeys.push(overflow.props['data-row-key'])
+    return cloneElement(section, { key: item?.id ?? section.key,
+      style: { '--dsh-workspace-indent': (item?.depth ?? 0) * 12 + 'px' } }, heading, content, overflow)
+  }
+
   function workspace(section, item) {
-    const [header, , sessions, overflow] = section.props.children
+    const [header] = section.props.children
     const key = section.key
     rowKeys.push('workspace:' + (item?.kind === 'workspace' ? item.row.workspaceId : key))
     const selectable = item && !item.recent
@@ -173,39 +209,30 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
           </span>}
         </div>
       </div>
-    const children = sessions.map(element => {
-      const rowKey = 'session:' + key + ':' + element.key
-      rowKeys.push(rowKey)
-      return <SessionRow key={rowKey} element={element} rowKey={rowKey}/>
-    })
-    if (overflow) rowKeys.push(overflow.props['data-row-key'])
-    return cloneElement(section, { style: { '--dsh-workspace-indent': (item?.depth ?? 0) * 12 + 'px' } },
-      heading, children, overflow)
+    return sessionSection(section, heading, item)
   }
   const rows = visible.map(item => {
     if (item.row) return workspace(byId.get(item.id), item)
     const { id, depth, open } = item
     rowKeys.push('group:' + id)
-    const sessions = id === 'sessions'
-    const hasChildren = sessions ? recent.length : item.children.length
+    const heading = <div data-position={id} data-edge={marker?.marker === id ? marker.edge : undefined} {...handlers(item)}>
+      <GroupHeader item={item} native={native} groups={groups} t={t} toggle={() => expand(id, !open)}/>
+    </div>
+    if (id === 'sessions') return sessionSection(recentSection, heading, item)
     return <div key={id} style={{ '--dsh-workspace-indent': depth * 12 + 'px' }}>
-      <div data-position={id} data-edge={marker?.marker === id ? marker.edge : undefined} {...handlers(item)}>
-        <GroupHeader item={item} native={native} groups={groups} t={t} toggle={() => expand(id, !open)}/>
-      </div>
-      {open && !hasChildren && <div className="wo-empty">{t(sessions ? 'emptySessions' : id === 'projects' ? 'emptyProjects' : 'empty')}</div>}
-      {open && sessions && !!recent.length && <div style={{ '--dsh-workspace-indent': (depth + 1) * 12 + 'px' }}>
-        <RecentSessions Tree={Tree} native={native} recent={recent} groups={groups} t={t}/>
-      </div>}
+      {heading}
+      {open && !item.children.length && <div className="wo-empty">{t(id === 'projects' ? 'emptyProjects' : 'empty')}</div>}
     </div>
   })
   if (byId.has('')) rows.push(workspace(byId.get('')))
   if (!rows.length) rowKeys.push('empty')
+  const resetKey = JSON.stringify([list.props.resetKey, recentReset])
 
   return <div className="wo-tree" ref={container}>
     <style>{styles}</style>
     {!state.online && <GroupStatus groups={groups} state={state} t={t}/>}
     {multi && <SelectionBar groups={groups} ids={ids} t={t}/>}
-    {cloneElement(tree, {}, cloneElement(list, { rowKeys }, rows.length ? rows : empty))}
+    {cloneElement(tree, {}, cloneElement(list, { rowKeys, resetKey }, rows.length ? rows : empty))}
     {marker && <div className="wo-root" data-edge={marker.marker === 'root' ? 'inside' : undefined} {...handlers()}>{t('dropRoot')}</div>}
     {dialog && <GroupDialog dialog={dialog} groups={groups} t={t}/>}
   </div>

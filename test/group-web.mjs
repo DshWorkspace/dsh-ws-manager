@@ -21,6 +21,20 @@ async function headerLayout(row) {
   })
 }
 
+// 比较会话相对各自标题的偏移，分区本身可处于不同层级。
+async function sessionLayout(heading, rows) {
+  const { x, y, height } = await heading.boundingBox()
+  const { title } = await headerLayout(heading)
+  return rows.evaluateAll((items, { left, bottom }) => items.map(row => {
+    const rect = row.getBoundingClientRect()
+    const gap = rect.top - bottom
+    bottom = rect.bottom
+    const [slot, label] = row.children
+    return { gap, height: rect.height, slot: slot.getBoundingClientRect().left - left,
+      label: label.getBoundingClientRect().left - left }
+  }), { left: x + title[0], bottom: y + height })
+}
+
 // 用同行「…」作参照，检查图标是否居中、点击范围和悬停样式是否一致。
 async function checkDismiss(row, action) {
   await row.hover()
@@ -162,7 +176,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   assert.equal(await badge.isVisible(), false, '副本角标不能覆盖折叠箭头')
   await button('Pin workspace', copy).click()
   await button('Unpin workspace', copy).waitFor()
-  const original = row('Child').filter({ hasNot: copyBadge })
+  const original = row('Child').filter({ hasNot: copyBadge, has: page.locator('button[aria-pressed]') })
   await original.hover()
   await badge.waitFor()
   await button('Pin workspace', original).waitFor()
@@ -267,10 +281,9 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await recent.first().waitFor()
   const spacing = await recent.last().evaluate(async row => {
     await Promise.allSettled(row.getAnimations().map(a => a.finished))
-    const list = row.closest('[role=tree]')
-    const tree = row.closest('.wo-tree').querySelector('[role=tree]')
+    const tree = row.closest('[role=tree]')
     return {
-      afterSession: list.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom,
+      afterSession: row.parentElement.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom,
       sidebarBottom: getComputedStyle(tree).paddingBottom,
     }
   })
@@ -294,6 +307,31 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await main.getByText('Order verified.', { exact: true }).nth(1).waitFor()
   await recentProject.getByRole('treeitem').click()
   const childSession = page.locator('[data-row-key^="session:recent-"]')
+  // 同一条会话和草稿分别出现在普通工作区、最近项目和最近会话中。
+  await copy.hover()
+  await button('New session in Child', copy).click()
+  const local = session(original.locator('..'))
+  await local.nth(1).waitFor()
+  await childSession.nth(1).waitFor()
+  await recent.nth(1).waitFor()
+  await away()
+  await settleRows()
+  const nativeLayout = await sessionLayout(original.getByRole('treeitem'), local)
+  assert.deepEqual(await sessionLayout(recentProject.getByRole('treeitem'), childSession), nativeLayout)
+  const recentHeading = group('Recent sessions')
+  assert.deepEqual(await sessionLayout(recentHeading, recent), nativeLayout)
+  const expandedBox = await recentHeading.boundingBox()
+  await recentHeading.press('Space')
+  await recent.first().waitFor({ state: 'detached' })
+  await settleRows()
+  assert.deepEqual(await recentHeading.boundingBox(), expandedBox, '收起最近会话时标题不能跳动')
+  await recentHeading.press('Space')
+  await recent.nth(1).waitFor()
+  await recent.first().hover()
+  await dismiss.click()
+  await recent.nth(1).waitFor({ state: 'detached' })
+  await recent.first().click()
+  await childSession.nth(1).waitFor({ state: 'detached' })
   await childSession.click({ button: 'middle' })
   await copy.getByRole('treeitem').click({ button: 'middle' })
   const remoteSession = other.locator('[data-row-key^="session:recent:"]')
@@ -328,10 +366,13 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await row('Child', other).nth(1).waitFor({ state: 'detached' })
   console.log('跨浏览器共享、从副本创建、最近列表独立移除及删除副本通过')
 
-  async function dragWorkspace(name, target, targetPosition) {
-    // 动画移动的是带 data-row-key 的原生行，必须在这一行稳定后取拖动坐标。
+  // 动画移动的是带 data-row-key 的原生行，测量和拖动前都要等行稳定。
+  async function settleRows() {
     await page.locator('.wo-tree').evaluate(area => Promise.allSettled(area.getAnimations({ subtree: true })
       .filter(a => a.effect.getComputedTiming().endTime !== Infinity).map(a => a.finished)))
+  }
+  async function dragWorkspace(name, target, targetPosition) {
+    await settleRows()
     await group('DSH开发').evaluate(el => el.scrollIntoView({ block: 'start' }))
     const [drop] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/workspace-groups') && r.request().method() === 'POST'
