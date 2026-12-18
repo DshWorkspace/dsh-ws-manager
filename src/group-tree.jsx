@@ -149,6 +149,13 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
   const { marker, handlers } = useTreeDrag(visible, groups, state)
   const rowKeys = []
 
+  // 仅成员和折叠状态变化需要重新发布，跳过状态指示、拖动和多选引起的重绘。
+  useLayoutEffect(() => {
+    preferences.setGroupRows({ visible, recent })
+  }, [preferences, state.tree, expansion, native.workspaces, native.list,
+    native.rowState.archivedFilter, native.rowState.archivedSessionIds])
+  useLayoutEffect(() => () => preferences.setGroupRows(null), [preferences])
+
   useLayoutEffect(() => {
     if (!native.revealSessionId) return
     const target = projected.find(row => row.sessionIds.includes(native.revealSessionId))
@@ -182,7 +189,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
   function workspace(section, item) {
     const [header] = section.props.children
     const key = section.key
-    rowKeys.push('workspace:' + (item?.kind === 'workspace' ? item.row.workspaceId : key))
+    rowKeys.push(item?.rowKey ?? 'workspace:' + key)
     const selectable = item && !item.recent
     const copy = item?.kind === 'copy'
     const active = ids.includes(key)
@@ -214,7 +221,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
   const rows = visible.map(item => {
     if (item.row) return workspace(byId.get(item.id), item)
     const { id, depth, open } = item
-    rowKeys.push('group:' + id)
+    rowKeys.push(item.rowKey)
     const heading = <div data-position={id} data-edge={marker?.marker === id ? marker.edge : undefined} {...handlers(item)}>
       <GroupHeader item={item} native={native} groups={groups} t={t} toggle={() => expand(id, !open)}/>
     </div>

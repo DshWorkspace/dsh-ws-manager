@@ -1,4 +1,5 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { collapsedRows } from './group-view.js'
 import { sharedGroups } from './shared.js'
 import { migratePreferences, pageKey, preferenceKey, reconcilePins } from './order.js'
 
@@ -19,6 +20,19 @@ function initial(name) {
 /** 持久化共享身份，向工作区视图和菜单投影当前页 ID。筛选和折叠不参与迁移。 */
 export function workspacePreferences(ctx, t) {
   const groups = sharedGroups(ctx, t)
+  // 订阅时立即提供已挂载的分组视图。单独安装时无需收集会话，也不依赖插件加载顺序。
+  const groupRows = createSnapshotStore(null)
+  ctx.provide('workspaceGroupRows', {
+    observe(publish) {
+      function refresh() {
+        const view = groupRows.getSnapshot()
+        publish(view && collapsedRows(view.visible, view.recent))
+      }
+      const stop = groupRows.subscribe(refresh)
+      refresh()
+      return stop
+    },
+  })
   const { mode = 'dsh', workspaceCache } = globalThis.__DSH_CODEX_WEB_MODE__ ?? {}
   const name = preferenceKey(document.baseURI, workspaceCache)
   const saved = createSnapshotStore(initial(name), { persist: { name } })
@@ -102,7 +116,7 @@ export function workspacePreferences(ctx, t) {
   return {
     ...view,
     setOrderBy(orderBy) { saved.update(state => { state.orderBy = orderBy }) },
-    groups, sessionKey, locale: ctx.locale,
+    groups, sessionKey, locale: ctx.locale, setGroupRows: groupRows.set,
     original: id => originals.get(key(id)),
     workspaceKeys: () => list.getSnapshot().items.filter(row => !row.preview).map(row => key(row.workspaceId)),
     toggle(id) {

@@ -57,7 +57,7 @@ export function GroupHeader({ item, native, groups, toggle, t }) {
   const target = { kind: 'workspaceGroup', value: { id: item.id } }
   const label = item.title ?? t(item.id)
   const pinLabel = t(item.pinned ? 'unpinGroup' : 'pinGroup')
-  return <div className="wo-group" role="treeitem" data-row-key={'group:' + item.id} aria-expanded={item.open}
+  return <div className="wo-group" role="treeitem" data-row-key={item.rowKey} aria-expanded={item.open}
     data-menu-open={menuOpen || undefined}
     onClick={toggle} {...getTriggerProps(target, { onKeyDown(event) {
       if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); toggle() }

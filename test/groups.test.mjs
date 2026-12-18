@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { changeGroups, groupDomain, InvalidChange } from '../src/groups.js'
-import { dropPosition, groupView, visibleNodes } from '../src/group-view.js'
+import { collapsedRows, dropPosition, groupView, visibleNodes } from '../src/group-view.js'
 
 const items = (...keys) => keys.map(key => ({ key, aliases: [], pinned: false }))
 const sync = rows => ({ type: 'sync', rows })
@@ -169,6 +169,42 @@ test('嵌套分组活动可穿透折叠，筛掉来源或仅看归档时不留�
   const b = model.original('b').id
   assert.deepEqual(visibleNodes(view.roots, new Set([b]), true).map(item => item.id), [b])
   assert.deepEqual(visibleNodes(view.roots, new Set([b]), false).map(item => item.id), [id, b])
+})
+
+test('折叠行按实际位置提供成员，父组跨副本和智能组去重，移动与来源筛选后重新归属', () => {
+  const model = setup('w', 'other')
+  const { run, original } = model
+  const outer = run({ type: 'create', parent: null, title: 'outer' })
+  const inner = run({ type: 'create', parent: outer, title: 'inner' })
+  const id = original('w').id
+  run({ type: 'move', ids: [id], parent: inner })
+  const copy = run({ type: 'copy', id, parent: outer })
+  for (const smart of ['projects', 'sessions']) {
+    run({ type: 'smart', id: smart, shown: true })
+    run({ type: 'move', ids: [smart], parent: outer })
+  }
+  const byId = { old: { updatedAt: 5 }, chat: { updatedAt: 20 }, loose: { updatedAt: 15 } }
+  const data = { workspaces: [{ workspaceId: 'w', sessionIds: ['old', 'chat'] }],
+    list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: [] } }
+  function rows(expansion) {
+    const view = groupView(data, model, { tree: model.tree, order: 'manual', expansion })
+    return collapsedRows(visibleNodes(view.roots, view.accounts, false), view.recent)
+  }
+  assert.deepEqual(rows({ [outer]: false }), new Map([['group:' + outer, ['old', 'chat', 'loose']]]))
+  assert.deepEqual(rows({ projects: false, sessions: false }), new Map([
+    ['workspace:w', ['old', 'chat']], ['workspace:' + copy, ['old', 'chat']],
+    ['group:projects', ['old', 'chat']], ['group:sessions', ['chat', 'loose']],
+  ]))
+  assert.deepEqual(rows({ [id]: true, [copy]: true }), new Map([['workspace:recent-' + id, ['old', 'chat']]]))
+  run({ type: 'dismiss', id: 'sessions', key: 'source:chat', activity: 20 })
+  assert.deepEqual(rows({ sessions: false }).get('group:sessions'), ['loose'])
+  byId.chat.updatedAt++
+  assert.deepEqual(rows({ sessions: false }).get('group:sessions'), ['chat', 'loose'])
+  run({ type: 'move', ids: [id], parent: null })
+  assert.deepEqual(rows({ [inner]: false }).get('group:' + inner), [])
+  data.workspaces = []
+  data.list.ids = ['loose']
+  assert.deepEqual(rows({ [outer]: false }), new Map([['group:' + outer, ['loose']]]))
 })
 
 test('首次采用当前页面手动顺序，此后新来源追加到根层，不覆盖另一端的调整', () => {

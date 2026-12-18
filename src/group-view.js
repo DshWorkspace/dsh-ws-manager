@@ -80,7 +80,10 @@ export function visibleNodes(roots, sections, archived) {
     for (const item of items) {
       const start = result.length
       if (item.row && !sections.has(item.id)) continue
-      result.push({ ...item, depth })
+      // 原行沿用 DSH 工作区 ID。副本和最近项目用位置 ID，与标题、行动画和订阅者一致。
+      const key = item.kind === 'workspace' ? item.row.workspaceId : item.id
+      const rowKey = (item.row ? 'workspace:' : 'group:') + key
+      result.push({ ...item, depth, rowKey })
       if (!item.row) {
         const hasChildren = visit(item.children, depth + 1)
         if (!hasChildren && archived) { result.pop(); continue }
@@ -92,6 +95,27 @@ export function visibleNodes(roots, sections, archived) {
   }
   visit(roots, 0)
   return result
+}
+
+/** 只汇总可见的折叠行。子树保留完整成员，同一会话经原行、副本或智能组进入同一行时只取一次。 */
+export function collapsedRows(visible, recent) {
+  const rows = new Map()
+  function collect(item, ids) {
+    if (item.row) {
+      for (const id of item.row.sessionIds) ids.add(id)
+    } else if (item.id === 'sessions') {
+      for (const session of recent) ids.add(session.id)
+    } else {
+      for (const child of item.children) collect(child, ids)
+    }
+  }
+  for (const item of visible) {
+    if (item.open) continue
+    const ids = new Set()
+    collect(item, ids)
+    rows.set(item.rowKey, [...ids])
+  }
+  return rows
 }
 
 /** 以显示顺序批量移动，锚点只取同一置顶分区内的可见兄弟。 */
