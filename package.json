@@ -1,6 +1,6 @@
 {
   "name": "dsh-ws-order",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "icon": "./assets/workspace-order-icon.svg",
   "repository": {
     "type": "git",

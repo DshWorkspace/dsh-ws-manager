@@ -1,4 +1,4 @@
-import { IconTriangleRightFillRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCloseOutlineRegular, IconTriangleRightFillRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { cloneElement, memo, useId } from 'react'
 import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
@@ -18,10 +18,22 @@ function menus(props, decorate, extra) {
   }
 }
 
+// 复用 DSH 行菜单按钮的 CSS Modules 类。草稿行没有菜单按钮，沿用分组标题的同款按钮。
+function styleDismiss(button) {
+  if (!button) return
+  const menu = button.parentElement.querySelector('[data-context-menu-trigger]')
+    ?? button.closest('.wo-tree').querySelector('.wo-group [data-context-menu-trigger]')
+  if (menu) button.className = menu.className
+}
+
 function Dismiss({ groups, recent, t }) {
   const action = dismissAction(groups, recent, t)
-  return <button type="button" className="wo-icon" title={action.label} aria-label={action.label}
-    onClick={event => { event.stopPropagation(); action.run() }}>×</button>
+  return <Tooltip label={action.label} side="bottom" align="end" delayMs={500} portal>
+    <button ref={styleDismiss} type="button" aria-label={action.label}
+      onClick={event => { event.stopPropagation(); action.run() }}>
+      <IconCloseOutlineRegular size={14}/>
+    </button>
+  </Tooltip>
 }
 
 export function GroupHeader({ item, native, groups, toggle, t }) {

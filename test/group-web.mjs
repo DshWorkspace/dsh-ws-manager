@@ -20,6 +20,27 @@ async function headerLayout(row) {
   })
 }
 
+// 用同行「…」作参照，检查图标是否居中、点击范围和悬停样式是否一致。
+async function checkDismiss(row, action) {
+  await row.hover()
+  const menu = row.locator('[data-context-menu-trigger]')
+  assert.ok(await action.locator('[data-icon="dsw-icon-close-outline-regular"]').isVisible())
+  const layout = button => button.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    const icon = el.querySelector('svg')?.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    return {
+      width: box.width, height: box.height, color: style.color, background: style.backgroundColor,
+      icon: icon && [icon.width, icon.height, icon.x - box.x, icon.y - box.y],
+    }
+  })
+  assert.deepEqual(await layout(action), await layout(menu))
+  await action.hover()
+  const hovered = await layout(action)
+  await menu.hover()
+  assert.deepEqual(hovered, await layout(menu))
+}
+
 /** 使用两份独立的浏览器存储，验证真实 Host 的共享状态，不通过 localStorage 传递操作。 */
 export async function testGroups(browser, page, url, errors, codexPath, checkOrders) {
   const button = (name, parent = page) => parent.getByRole('button', { name, exact: true })
@@ -224,7 +245,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await away()
   assert.equal(await dismiss.isVisible(), false)
   await draft.hover()
-  await dismiss.waitFor()
+  await dismiss.locator('[data-icon="dsw-icon-close-outline-regular"]').waitFor()
+  assert.deepEqual(await dismiss.evaluate(el => [el.offsetWidth, el.offsetHeight]), more.slice(2, 4))
   await draft.click({ button: 'right' })
   await menu('Remove from recent sessions').waitFor()
   await away()
@@ -247,8 +269,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     }
   })
   assert.deepEqual(spacing, { afterSession: 0, sidebarBottom: '16px' }, '仅侧栏末尾为渐隐留白')
-  await recent.first().hover()
-  await button('Remove from recent sessions', recent.first()).waitFor()
+  await checkDismiss(recent.first(), button('Remove from recent sessions', recent.first()))
   assert.equal(await button('Pin session', recent.first()).count(), 0)
   await recent.first().click({ button: 'right' })
   await menu('Remove from recent sessions').waitFor()
@@ -256,7 +277,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await menu('Remove from recent sessions').click()
   await text('Sessions with new activity will appear here', other).waitFor()
   assert.ok(await session(page).count() >= 1)
-  await row('Child').filter({ has: page.locator('[aria-label="Remove from recent projects"]') }).hover()
+  const recentProject = row('Child').filter({ has: page.locator('[aria-label="Remove from recent projects"]') })
+  await checkDismiss(recentProject, button('Remove from recent projects'))
   await button('Remove from recent projects').click()
   await text('Projects with new activity will appear here', other).waitFor()
   // 菜单打开后另一设备删除了选中的副本，失效的批量移动不能影响其余单行动作。
