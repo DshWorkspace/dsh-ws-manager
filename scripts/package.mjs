@@ -13,7 +13,7 @@ execFileSync(process.execPath, [process.env.npm_execpath, 'pack', '--pack-destin
 
 const newest = `${pkg.name}-${pkg.version}.tgz`
 // 改名前后的安装包共用三个历史名额，按打包时间保留，兼容版本号回调。
-const names = [pkg.name, 'dsh-workspace-order']
+const names = [pkg.name, 'dsh-ws-order', 'dsh-workspace-order']
 const previous = readdirSync(artifacts, { withFileTypes: true })
   .filter(file => file.isFile() && file.name !== newest && file.name.endsWith('.tgz')
     && names.some(name => file.name.startsWith(`${name}-`)))

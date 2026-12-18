@@ -1,10 +1,10 @@
 {
-  "name": "dsh-ws-order",
+  "name": "dsh-ws-manager",
   "version": "0.1.0",
   "icon": "./assets/workspace-manager-icon.svg",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DshWorkspace/dsh-ws-order.git"
+    "url": "git+https://github.com/DshWorkspace/dsh-ws-manager.git"
   },
   "description": "DeepSeek Harness Web 工作区管理，支持分组、副本、排序、置顶和最近列表",
   "type": "module",

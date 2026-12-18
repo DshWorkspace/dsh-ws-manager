@@ -4,7 +4,7 @@ import { workspacePreferences } from './preferences.js'
 import { withWorkspaceOrder } from './sidebar.jsx'
 
 const sidebar = 'sidebar.workspaces'
-const locale = 'dsh-ws-order'
+const locale = 'dsh-ws-manager'
 const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
     groups: '按分组', groupOptions: '分组选项', projects: '最近项目', sessions: '最近会话',

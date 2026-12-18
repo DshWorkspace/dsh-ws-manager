@@ -2,7 +2,7 @@
 
 ## 插件边界
 
-`dsh-ws-order` 是可独立安装的 DSH Web 插件。改名后保留 `workspace-order.pin` 操作标识和 `dsh.workspace-order` 存储键，兼容全局搜索和已有偏好。原生 DSH 可以单独使用。与 `dsh-for-codex` 同时安装时，覆盖 Codex、聚合和独立 ACP 页。各来源继续负责目录合并、会话归属、历史加载、权限和工作区管理。排序插件只使用当前页面已有的工作区和会话数据。
+`dsh-ws-manager` 是可独立安装的 DSH Web 插件。改名后保留 `workspace-order.pin`、`workspace-order.groups` 操作标识、`dsh.workspace-order` 浏览器存储键和 `workspace_groups` Host 存储域，兼容全局搜索及已有的分组与偏好。与 `dsh-for-codex` 同时安装时，覆盖 Codex、聚合和独立 ACP 页。各来源继续负责目录合并、会话归属、历史加载、权限和工作区登记。排序和置顶只使用当前页面已有的工作区和会话数据。
 
 ## 视图选项
 
