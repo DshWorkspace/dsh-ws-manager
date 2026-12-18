@@ -69,6 +69,41 @@ test('已有整理位置在别名归并时就地转为副本，旧身份再次�
   assert.equal(original('canonical').id, b)
 })
 
+test('拖进分组、跨组插入和混选拖回根层保留最近更新，落点仍记入手动顺序', () => {
+  const model = setup('a', 'b', 'c')
+  const { run } = model
+  const [a, b, c] = model.nodes.map(item => item.id)
+  const group = run({ type: 'create', title: 'DSH', parent: null })
+  run({ type: 'order', order: 'updated' })
+  const children = parent => model.nodes.filter(item => item.parent === parent && item.key).map(item => item.key)
+  run({ type: 'move', drag: true, ids: [a], parent: group })
+  assert.deepEqual(children(group), ['a'])
+  assert.equal(model.tree.order, 'updated')
+  run({ type: 'move', drag: true, ids: [b], parent: group, anchor: a })
+  assert.deepEqual(children(group), ['b', 'a'])
+  assert.equal(model.tree.order, 'updated')
+  run({ type: 'move', drag: true, ids: [c, b], parent: null })
+  assert.deepEqual(children(null), ['c', 'b'])
+  assert.deepEqual(children(group), ['a'])
+  assert.equal(model.tree.order, 'updated')
+})
+
+test('同级拖动仅在顺序实际改变后切到手动，之后跨组移动保持手动', () => {
+  const model = setup('a', 'b')
+  const { run } = model
+  const [a, b] = model.nodes.map(item => item.id)
+  const group = run({ type: 'create', title: 'DSH', parent: null })
+  run({ type: 'order', order: 'updated' })
+  const before = model.tree
+  run({ type: 'move', drag: true, ids: [a], parent: null, anchor: b })
+  assert.equal(model.tree, before)
+  run({ type: 'move', drag: true, ids: [a], parent: null, anchor: b, after: true })
+  assert.deepEqual(model.nodes.slice(0, 2).map(item => item.id), [b, a])
+  assert.equal(model.tree.order, 'manual')
+  run({ type: 'move', drag: true, ids: [a, b], parent: group })
+  assert.equal(model.tree.order, 'manual')
+})
+
 test('拖放保持置顶分区，隐藏的兄弟与离线目录保留，迟到的旧记录不能重新置顶', () => {
   const model = setup('a', 'offline', 'b', 'c')
   const { run, original } = model

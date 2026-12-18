@@ -110,11 +110,19 @@ try {
   await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort())
   await page.goto(url)
   const button = (name, parent = page) => parent.getByRole('button', { name, exact: true })
+  async function checkOrders(sessionManual, workspaceManual) {
+    await button('View options').click()
+    const manual = page.getByRole('menuitem', { name: 'Manual', exact: true })
+    await manual.first().waitFor()
+    const checks = await manual.evaluateAll(items => items.map(item => !!item.querySelector('[data-icon="dsw-icon-check-outline-regular"]')))
+    assert.deepEqual(checks, [sessionManual, workspaceManual])
+    await page.keyboard.press('Escape')
+  }
   await button('Continue').click()
   if (process.argv.includes('--groups')) {
-    await testGroups(browser, page, url, errors, codex && join(home, 'Parent/Child'))
+    await testGroups(browser, page, url, errors, codex && join(home, 'Parent/Child'), checkOrders)
   } else {
-    await testNative(workspaceIds, button)
+    await testNative(workspaceIds, button, checkOrders)
   }
   assert.deepEqual(errors, [])
 } catch (error) {
@@ -130,7 +138,7 @@ try {
   await rm(home, { recursive: true, force: true })
 }
 
-async function testNative(workspaceIds, button) {
+async function testNative(workspaceIds, button, checkOrders) {
   const row = name => page.locator('[data-row-key^="workspace:"]').filter({ has: page.getByText(name, { exact: true }) })
   const other = row('Other')
   const parent = row('Parent')
@@ -276,13 +284,6 @@ async function testNative(workspaceIds, button) {
   await order('Other', 'Child', 'Parent')
 
   const manual = page.getByRole('menuitem', { name: 'Manual', exact: true })
-  async function checkOrders(sessionManual, workspaceManual) {
-    await options.click()
-    await manual.first().waitFor()
-    const checks = await manual.evaluateAll(items => items.map(item => !!item.querySelector('[data-icon="dsw-icon-check-outline-regular"]')))
-    assert.deepEqual(checks, [sessionManual, workspaceManual])
-    await page.keyboard.press('Escape')
-  }
   await checkOrders(false, false)
   await options.click()
   await manual.first().click()

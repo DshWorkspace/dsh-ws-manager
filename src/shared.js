@@ -61,10 +61,11 @@ export function sharedGroups(ctx, t) {
         return false
       }
       if (!response.ok) throw new Error(String(response.status))
-      const { tree, reveal } = await response.json()
+      const { tree, reveal, reordered } = await response.json()
       receive(tree, action.type)
       if (action.type === 'view') patch({ order: tree.order, multi: false })
-      if (action.type === 'order' || action.drag && reveal) patch({ order: tree.order })
+      // 跨组移动只定位到新位置，不能把另一页面保存的排序带到当前页。
+      if (action.type === 'order' || reordered) patch({ order: tree.order })
       if (reveal) {
         const index = new Map(tree.nodes.map(item => [item.id, item]))
         const expansion = { ...get().expansion }

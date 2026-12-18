@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 
 /** 使用两份独立的浏览器存储，验证真实 Host 的共享状态，不通过 localStorage 传递操作。 */
-export async function testGroups(browser, page, url, errors, codexPath) {
+export async function testGroups(browser, page, url, errors, codexPath, checkOrders) {
   const button = (name, parent = page) => parent.getByRole('button', { name, exact: true })
   const menu = name => page.getByRole('menuitem', { name, exact: true })
   const text = (name, owner = page) => owner.getByText(name, { exact: true })
@@ -176,25 +176,47 @@ export async function testGroups(browser, page, url, errors, codexPath) {
   assert.ok(await menu('Pin workspace').isVisible())
   await button('Cancel', page.locator('.wo-selection')).click()
   await row('Child', other).nth(1).waitFor({ state: 'detached' })
-  await other.close()
   console.log('跨浏览器共享、从副本创建、最近列表独立移除及删除副本通过')
 
-  // 动画移动的是带 data-row-key 的原生行，必须在这一行稳定后取拖动坐标。
-  await page.locator('.wo-tree').evaluate(area => Promise.allSettled(area.getAnimations({ subtree: true })
-    .filter(a => a.effect.getComputedTiming().endTime !== Infinity).map(a => a.finished)))
-  await group('DSH开发').evaluate(el => el.scrollIntoView({ block: 'start' }))
+  async function dragWorkspace(name, target, targetPosition) {
+    // 动画移动的是带 data-row-key 的原生行，必须在这一行稳定后取拖动坐标。
+    await page.locator('.wo-tree').evaluate(area => Promise.allSettled(area.getAnimations({ subtree: true })
+      .filter(a => a.effect.getComputedTiming().endTime !== Infinity).map(a => a.finished)))
+    await group('DSH开发').evaluate(el => el.scrollIntoView({ block: 'start' }))
+    const [drop] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/workspace-groups') && r.request().method() === 'POST'
+        && r.request().postDataJSON().action.drag),
+      row(name).locator('[role=treeitem]').dragTo(target, { sourcePosition: { x: 52, y: 16 }, targetPosition }),
+    ])
+    assert.equal(drop.status(), 200)
+    return snapshot()
+  }
   const parent = await row('Parent').getAttribute('data-position')
-  const [drop] = await Promise.all([
-    page.waitForResponse(r => r.url().endsWith('/api/workspace-groups') && r.request().method() === 'POST'
-      && r.request().postDataJSON().action.drag),
-    row('Parent').locator('[role=treeitem]').dragTo(group('DSH开发'), { sourcePosition: { x: 52, y: 16 } }),
-  ])
-  assert.equal(drop.status(), 200)
-  const saved = await snapshot()
+  const saved = await dragWorkspace('Parent', development)
   const target = saved.nodes.find(node => node.title === 'DSH开发')
   assert.equal(saved.nodes.find(node => node.id === parent).parent, target.id)
   assert.equal(saved.nodes.filter(node => node.parent === target.id).length, 3)
-  assert.equal(saved.order, 'manual')
+  assert.equal(saved.order, 'updated')
+  await checkOrders(false, false)
+
+  // 另一端已改用手动排序。本页跨组拖动不能套用对端偏好，同级调序仍须切换。
+  await button('View options', other).click()
+  const [orderChange] = await Promise.all([
+    other.waitForResponse(r => r.url().endsWith('/api/workspace-groups') && r.request().method() === 'POST'
+      && r.request().postDataJSON().action.type === 'order'),
+    other.getByRole('menuitem', { name: 'Manual', exact: true }).last().click(),
+  ])
+  assert.equal(orderChange.status(), 200)
+  await other.close()
+  const moved = await dragWorkspace('Sibling', development)
+  assert.equal(moved.nodes.filter(node => node.parent === target.id).length, 4)
+  assert.equal(moved.order, 'manual')
+  await checkOrders(false, false)
+  const reordered = await dragWorkspace('Parent', row('Child'), { x: 56, y: 4 })
+  const children = reordered.nodes.filter(node => node.parent === target.id).map(node => node.id)
+  assert.equal(children[children.indexOf(parent) + 1], await row('Child').getAttribute('data-position'))
+  await checkOrders(false, true)
+  console.log('跨组拖动保留本页和另一端各自的排序，同级调序切到手动通过')
   await group('DSH开发').click()
   await row('Child').waitFor({ state: 'detached' })
   await button('Search sessions').click()

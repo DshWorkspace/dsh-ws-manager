@@ -125,7 +125,7 @@ export function changeGroups(previous, input, now = Date.now()) {
     requireValid(item.kind === 'group')
     return item
   }
-  let reveal
+  let reveal, reordered
   const destination = () => {
     if (op.parent !== null) group(op.parent)
     if (op.title === undefined) return op.parent
@@ -218,22 +218,24 @@ export function changeGroups(previous, input, now = Date.now()) {
         at = remaining.indexOf(anchor) + Number(!!op.after)
       }
       remaining.splice(at, 0, ...moving)
-      if (moving.every(item => item.parent === destinationId)) {
+      // 只要有一项换组，整批都只保存落点，不改变排序偏好。
+      if (op.drag && moving.every(item => item.parent === destinationId)) {
         const siblings = rows => rows.filter(item => item.parent === destinationId)
         const before = siblings(nodes)
         if (siblings(remaining).every((item, i) => item === before[i])) break
+        tree.order = 'manual'
+        reordered = true
       }
       for (const item of moving) {
         item.parent = destinationId
         if (item.kind === 'workspace') item.touched = true
       }
       tree.nodes = remaining
-      if (op.drag) tree.order = 'manual'
       reveal = moving[0].id
       break
     }
   }
   if (JSON.stringify(tree) === JSON.stringify(previous)) return { tree: previous }
   tree.revision++
-  return { tree, reveal }
+  return { tree, reveal, reordered }
 }
