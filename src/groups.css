@@ -44,7 +44,7 @@
 .wo-group[data-menu-open] .wo-actions { display: inline-flex; }
 .wo-title { flex: 1; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wo-draft-actions { display: inline-flex; align-items: center; flex: none; }
-/* 隔开相邻行的上下外边距，避免单条角标与下一段的组头在窄侧栏重叠。 */
+/* 保留原生行距，避免组头的外边距与相邻行合并。 */
 [data-wo-recent] { display: flex; flex-direction: column; }
 [data-wo-workspace] { position: relative; }
 .wo-workspace-label {
@@ -58,26 +58,27 @@
   font-weight: 500;
   pointer-events: none;
 }
-[data-wo-workspace=single] { margin-bottom: 11px; }
+/* 原生 32px 行内的 20px 标题上下各留 6px，角标跨在两行交界处，不参与排版。 */
 [data-wo-workspace=single] .wo-workspace-label {
   inset-inline-end: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
-  bottom: -10px;
+  bottom: -6px;
+  z-index: 1;
   max-width: min(65%, calc(100% - var(--dsh-workspace-indent) - var(--dsh-sidebar-row-padding)));
   padding: 0 5px;
   border-radius: var(--dsw-radius-xs);
   font-size: 10px;
-  line-height: 14px;
+  line-height: 12px;
 }
 .wo-tree [data-wo-workspace=start] { margin-top: 22px; }
 [data-wo-workspace=start] .wo-workspace-label {
   inset-inline-start: var(--dsh-workspace-indent);
-  top: -20px;
+  bottom: 100%;
   max-width: calc(100% - var(--dsh-workspace-indent));
   padding: 0 6px;
   border-radius: var(--dsw-radius-sm);
   border-end-start-radius: 0;
   font-size: 12px;
-  line-height: 18px;
+  line-height: 16px;
 }
 [data-wo-workspace]:not([data-wo-workspace=single])::before {
   content: '';

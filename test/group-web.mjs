@@ -49,8 +49,9 @@ async function checkRecentGroup(heading, rows, nativeLayout) {
   const header = await heading.boundingBox()
   assert.ok(box.y >= header.y + header.height)
   const layout = await sessionLayout(heading, rows)
-  layout[0].gap -= box.y + box.height - (header.y + header.height)
-  assert.deepEqual(layout, nativeLayout, '除组头外，原生会话行高、间距与对齐不变')
+  const firstGap = box.y + box.height - (header.y + header.height)
+  assert.deepEqual(layout, [{ ...nativeLayout[0], gap: firstGap }, ...nativeLayout.slice(1)],
+    '组头与首行相接，原生会话行高、间距与对齐不变')
   const lines = await rows.evaluateAll(items => items.map(row => {
     const line = getComputedStyle(row, '::before')
     return [parseFloat(line.width), parseFloat(line.height), row.getAttribute('aria-description')]
@@ -422,11 +423,11 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     const label = row.querySelector('.wo-workspace-label').getBoundingClientRect()
     return {
       corner: label.left > rect.x + rect.width / 2 && label.right <= rect.right && label.bottom > rect.bottom,
-      afterLabel: row.parentElement.getBoundingClientRect().bottom - label.bottom,
+      afterRow: row.closest('[data-wo-recent]').getBoundingClientRect().bottom - rect.bottom,
       sidebarBottom: getComputedStyle(tree).paddingBottom,
     }
   })
-  assert.ok(spacing.corner && spacing.afterLabel >= 0 && spacing.afterLabel <= 2, '右下角标签完整显示，分区末尾无额外留白')
+  assert.ok(spacing.corner && spacing.afterRow === 0, '右下角标不增加分区末尾的留白')
   assert.equal(spacing.sidebarBottom, '16px', '仅侧栏末尾为渐隐留白')
   await checkDismiss(recent.first(), button('Remove from recent sessions', recent.first()))
   assert.equal(await button('Pin session', recent.first()).count(), 0)
@@ -627,7 +628,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     const projects = [{ id: 'sample', name: 'CodexChild', roots: [{ path: codexPath }] },
       { id: 'other', name: longName, roots: [{ path: codexPath + '/second' }] }]
     const now = Math.floor(Date.now() / 1000)
-    const threads = [1, 0, 0, 1, 0, 0].map((project, i) => ({
+    const threads = [1, 0, 1, 1, 0, 0].map((project, i) => ({
       id: 'chat-' + i, name: 'Chat ' + i, updatedAt: now - i, projectId: projects[project].id, cwd: projects[project].roots[0].path,
     }))
     await page.context().route('**/api/codex/catalog*', route => route.fulfill({ json: {
@@ -655,6 +656,19 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     assert.ok(await isCornerLabel(names.last()))
     assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild', longName, 'CodexChild'])
     assert.ok(await names.first().evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'))
+    // 两条单独会话后紧跟长组头，角标应落在原生标题之间，悬停时也不遮挡操作图标。
+    await chats.first().hover()
+    const layout = await sessionLayout(group('Recent sessions', codex), chats)
+    assert.deepEqual(layout.slice(0, 2), nativeLayout, '角标不改变原生会话行距')
+    const clear = await chats.evaluateAll(([first, second, third]) => {
+      const label = row => row.querySelector('.wo-workspace-label').getBoundingClientRect()
+      const title = row => row.children[1].getBoundingClientRect()
+      const icons = [...first.querySelectorAll('button svg')].filter(icon => icon.getClientRects().length)
+      return icons.length > 0 && icons.every(icon => icon.getBoundingClientRect().bottom <= label(first).top)
+        && title(first).bottom <= label(first).top && label(first).bottom <= title(second).top
+        && title(second).bottom <= label(second).top && label(second).bottom < label(third).top
+    })
+    assert.ok(clear, '角标与标题、悬停操作及下一组组头不能重叠')
     const more = section.locator('[data-row-key="overflow:recent"]')
     await more.click()
     await chats.nth(5).waitFor()
@@ -662,7 +676,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
       threads.map(thread => 'session:recent:' + thread.id))
     assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild', longName, 'CodexChild'])
     assert.equal(await isCornerLabel(names.last()), false)
-    await chats.nth(3).click({ button: 'middle' })
+    await chats.nth(1).click({ button: 'middle' })
     await chats.nth(5).waitFor({ state: 'detached' })
     assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild'])
     console.log('最近会话按活动时间排列，长名省略、显示更多和移除后合并相邻标签通过')
