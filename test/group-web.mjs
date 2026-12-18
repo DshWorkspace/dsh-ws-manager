@@ -1,5 +1,25 @@
 import assert from 'node:assert/strict'
 
+// 以真实工作区为准，比较可点击区域和可用标题宽度，透明但仍占位的按钮也会被发现。
+async function headerLayout(row) {
+  return row.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations().map(a => a.finished))
+    const rect = el.getBoundingClientRect()
+    const title = el.querySelector('.wo-title') ?? el.children[2].firstElementChild
+    const box = title.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    const buttons = [...el.querySelectorAll('button')].filter(button => button.getClientRects().length)
+    return {
+      height: rect.height, background: style.backgroundColor, inset: style.borderInlineEndWidth,
+      title: [box.left - rect.left, rect.right - box.right, box.height, getComputedStyle(title).fontWeight],
+      buttons: buttons.map(button => {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        return [rect.right - x - width / 2, y + height / 2 - rect.top, width, height, getComputedStyle(button).color]
+      }),
+    }
+  })
+}
+
 /** 使用两份独立的浏览器存储，验证真实 Host 的共享状态，不通过 localStorage 传递操作。 */
 export async function testGroups(browser, page, url, errors, codexPath, checkOrders) {
   const button = (name, parent = page) => parent.getByRole('button', { name, exact: true })
@@ -111,13 +131,18 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   assert.deepEqual(mixed.nodes.filter(node => node.parent === created.id).map(node => node.id), acrossGroups)
   console.log('右键批量移动、未选中行独立移动、跨分组新建并移入通过')
   await submenu(row('Child'), 'Create copy in', '浏览器插件')
-  const copy = row('Child').filter({ has: page.getByRole('img', { name: 'Copy' }) })
+  const copyBadge = page.getByRole('img', { name: 'Copy' })
+  const copy = row('Child').filter({ has: copyBadge })
   await copy.waitFor()
   await copy.hover()
+  const badge = copy.locator(copyBadge).locator('svg')
+  await copy.locator('[data-icon="dsw-icon-triangle-right-fill-regular"]').waitFor()
+  assert.equal(await badge.isVisible(), false, '副本角标不能覆盖折叠箭头')
   await button('Pin workspace', copy).click()
   await button('Unpin workspace', copy).waitFor()
-  const original = row('Child').filter({ hasNot: page.getByRole('img', { name: 'Copy' }) })
+  const original = row('Child').filter({ hasNot: copyBadge })
   await original.hover()
+  await badge.waitFor()
   await button('Pin workspace', original).waitFor()
   await option('Recent projects')
   await option('Recent sessions')
@@ -125,7 +150,51 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await text('Sessions with new activity will appear here').waitFor()
   console.log('批量移动、副本、独立置顶、智能组首次开启通过')
 
-  const other = await browser.newPage({ viewport: { width: 1300, height: 840 }, locale: 'en-US' })
+  const project = row('Sibling').getByRole('treeitem')
+  const away = () => page.mouse.move(900, 600)
+  await away()
+  const idle = await headerLayout(project)
+  const pinned = await headerLayout(copy.getByRole('treeitem'))
+  assert.equal(pinned.buttons.length, 1)
+  await project.hover()
+  const hover = await headerLayout(project)
+  // 分组没有新建会话，最右侧是「…」。图钉与相邻按钮的间距应保持一致。
+  const [pin, more, create] = hover.buttons
+  const expected = [[create[0] + pin[0] - more[0], ...pin.slice(1)], create]
+  for (const heading of [development, group('Recent projects')]) {
+    await away()
+    assert.deepEqual(await headerLayout(heading), idle)
+    await heading.hover()
+    await heading.locator('[data-icon="dsw-icon-triangle-right-fill-regular"]').waitFor()
+    const hovered = await headerLayout(heading)
+    assert.deepEqual(hovered.buttons, expected)
+    await button('Pin group', heading).click()
+    await button('Unpin group', heading).waitFor()
+    await away()
+    const resting = await headerLayout(heading)
+    assert.deepEqual(resting.buttons, pinned.buttons)
+    assert.equal(resting.background, idle.background)
+    assert.equal(await heading.getAttribute('aria-expanded'), 'true')
+    await heading.click({ button: 'right' })
+    await menu('Unpin group').waitFor()
+    await away()
+    assert.deepEqual(await headerLayout(heading), hovered)
+    await page.keyboard.press('Escape')
+    await heading.focus()
+    await page.keyboard.press('Tab')
+    assert.ok(await button('Unpin group', heading).evaluate(el => el === document.activeElement))
+    await page.keyboard.press('Space')
+    await button('Pin group', heading).waitFor()
+    await heading.click()
+    await away()
+    assert.deepEqual(await headerLayout(heading), idle)
+    await heading.press('Tab')
+    assert.ok(await button('Pin group', heading).evaluate(el => el === document.activeElement))
+    await heading.click()
+  }
+  console.log('分组、智能组与工作区的常驻图钉、悬停、菜单与键盘操作一致')
+
+  const other = await browser.newPage({ viewport: { width: 1300, height: 840 }, locale: 'en-US', hasTouch: true })
   other.setDefaultTimeout(8000)
   other.on('pageerror', error => errors.push(error.stack ?? error.message))
   await other.goto(url)
@@ -133,11 +202,14 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   if (await button('Continue', other).isVisible()) await button('Continue', other).click()
   await group('浏览器插件', other).waitFor()
   assert.equal(await row('Child', other).count(), 2)
-  await group('浏览器插件', other).press('Enter')
+  const touchGroup = group('浏览器插件', other)
+  await touchGroup.tap()
   await row('Child', other).nth(1).waitFor({ state: 'detached' })
+  assert.deepEqual((await headerLayout(touchGroup)).buttons, [])
   await copy.waitFor()
-  await group('浏览器插件', other).press('Space')
+  await touchGroup.press('Space')
   await row('Child', other).nth(1).waitFor()
+  assert.deepEqual((await headerLayout(touchGroup)).buttons, expected)
   await copy.hover()
   await button('New session in Child', copy).click()
   await row('Child', other).nth(2).waitFor()
@@ -145,6 +217,21 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   assert.equal(new Set(keys).size, keys.length)
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
   const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
+  // 草稿只提供一次移除操作。移除后仍能在原位置发送，新活动让它回到最近列表。
+  const draft = page.locator('[data-row-key^="session:recent:"]').first()
+  const dismiss = button('Remove from recent sessions', draft)
+  await draft.waitFor()
+  await away()
+  assert.equal(await dismiss.isVisible(), false)
+  await draft.hover()
+  await dismiss.waitFor()
+  await draft.click({ button: 'right' })
+  await menu('Remove from recent sessions').waitFor()
+  await away()
+  assert.ok(await dismiss.isVisible())
+  await menu('Remove from recent sessions').click()
+  await draft.waitFor({ state: 'detached' })
+  await text('New Session', page.locator('.wo-tree')).first().waitFor()
   await editor.pressSequentially('Group test')
   await button('Send message', main).click()
   await main.getByText('Order verified.', { exact: true }).first().waitFor()
@@ -276,6 +363,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   assert.equal((await snapshot()).nodes.find(item => item.title === '浏览器插件').expanded, true)
   assert.equal(await group('浏览器插件').getAttribute('aria-expanded'), 'false')
   // 断线前未保存的置顶在恢复连接后仍不得出现。
+  await group('浏览器插件').hover()
   await button('Pin group', group('浏览器插件')).click()
   await retry.waitFor()
   await page.unroute('**/api/workspace-groups', failWrite)

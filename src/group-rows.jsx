@@ -1,4 +1,4 @@
-import { IconPinFillRegular, IconPinOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconTriangleRightFillRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { cloneElement, memo, useId } from 'react'
 import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
@@ -8,7 +8,7 @@ function menus(props, decorate, extra) {
   return {
     useContextMenu() {
       const native = props.useContextMenu()
-      return { getTriggerProps: (target, ...args) => native.getTriggerProps(target && decorate(target), ...args) }
+      return { getTriggerProps: (target, ...args) => native.getTriggerProps(decorate(target), ...args) }
     },
     renderFactorySlot(name, options) {
       if (name !== 'contextMenu.button') return props.renderFactorySlot(name, options)
@@ -27,20 +27,23 @@ function Dismiss({ groups, recent, t }) {
 export function GroupHeader({ item, native, groups, toggle, t }) {
   const { getTriggerProps } = native.useContextMenu()
   const opener = useId()
+  const menuOpen = native.useContextMenuOpener(current => current === opener)
   const target = { kind: 'workspaceGroup', value: { id: item.id } }
   const label = item.title ?? t(item.id)
   const pinLabel = t(item.pinned ? 'unpinGroup' : 'pinGroup')
   return <div className="wo-group" role="treeitem" data-row-key={'group:' + item.id} aria-expanded={item.open}
+    data-menu-open={menuOpen || undefined}
     onClick={toggle} {...getTriggerProps(target, { onKeyDown(event) {
       if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); toggle() }
     } }, opener)}>
-    <span className="wo-symbol"><GroupIcon/><span aria-hidden="true">{item.open ? '▾' : '▸'}</span></span>
+    <span className="wo-slot wo-symbol"><GroupIcon/></span>
+    <span className="wo-slot wo-chevron"><IconTriangleRightFillRegular/></span>
     <span className="wo-title" title={label}>{label}</span>
-    <button type="button" className="wo-icon" aria-label={pinLabel} title={pinLabel} aria-pressed={item.pinned}
-      onClick={event => { event.stopPropagation(); groups.submit({ type: 'pin', id: item.id, pinned: !item.pinned }) }}>
-      {item.pinned ? <IconPinFillRegular size={14}/> : <IconPinOutlineRegular size={14}/>}
-    </button>
-    <span className="wo-more">{native.renderFactorySlot('contextMenu.button', { target, label: t('actions') + ' ' + label, size: 'row', opener })}</span>
+    <span className="wo-actions">
+      <WorkspacePin pinned={item.pinned} label={pinLabel}
+        toggle={() => groups.submit({ type: 'pin', id: item.id, pinned: !item.pinned })}/>
+      {native.renderFactorySlot('contextMenu.button', { target, label: t('actions') + ' ' + label, size: 'row', opener })}
+    </span>
   </div>
 }
 
@@ -67,7 +70,7 @@ function sameHeader(before, after) {
 
 export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, groups, selection, t }) {
   const { id, pinned, recent, row } = item
-  const decorate = target => ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id, selection }) } })
+  const decorate = target => target && ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id, selection }) } })
   const actions = recent ? <Dismiss groups={groups} recent={recent} t={t}/> :
     <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')}
       toggle={() => groups.submit({ type: 'pin', id, pinned: !pinned })}/>
@@ -84,8 +87,9 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, gro
 /** 原生 SessionNodeItem 负责状态、菜单、快捷操作和权限。动画键单独带位置，不改会话 ID。 */
 export function SessionRow({ element, rowKey, recent, groups, t }) {
   const props = element.props
-  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }),
-    <Dismiss groups={groups} recent={recent} t={t}/>) : {}
+  // 草稿的原生菜单目标为空，仍由同一次 getTriggerProps 绑定移除动作、键盘事件和 opener。
+  const dismiss = recent && <Dismiss groups={groups} recent={recent} t={t}/>
+  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }), dismiss) : {}
   if (recent) {
     extra.drag = undefined
     // 原生行内快捷操作和右键菜单分别注册。最近会话仍可归档，不能置顶或拖动。
@@ -98,9 +102,10 @@ export function SessionRow({ element, rowKey, recent, groups, t }) {
   const attributes = { 'data-row-key': rowKey }
   if (recent) Object.assign(attributes, { draggable: false, onDragStart: undefined })
   if (blank) {
-    Object.assign(attributes, extra.useContextMenu().getTriggerProps({ kind: 'recentSession', value: { recent } },
-      { onKeyDown: anchor.props.onKeyDown }))
-    attributes.children = <>{anchor.props.children}<Dismiss groups={groups} recent={recent} t={t}/></>
+    // 草稿没有原生操作区，且不可拖动。此时仅本行菜单打开会禁用悬浮卡片。
+    attributes.children = <>{anchor.props.children}
+      <span className="wo-draft-actions" data-menu-open={card.props.disabled || undefined}>{dismiss}</span>
+    </>
   }
   return cloneElement(card, { anchor: cloneElement(anchor, attributes) })
 }

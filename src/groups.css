@@ -1,11 +1,11 @@
 .wo-tree { --wo-accent: var(--dsw-alias-state-business-primary); }
-.wo-heading, .wo-group, .wo-icon, .wo-selection, .wo-symbol, .wo-more {
+.wo-heading, .wo-group, .wo-icon, .wo-selection {
   display: flex;
   align-items: center;
 }
 .wo-heading, .wo-group { user-select: none; }
 .wo-heading input { margin: 0 0 0 6px; accent-color: var(--wo-accent); cursor: pointer; }
-.wo-heading[data-selected], .wo-group:hover, .wo-group:focus-within, .wo-icon:hover,
+.wo-heading[data-selected], .wo-group[data-menu-open], .wo-icon:hover,
 .wo-selection button:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
 .wo-project { flex: 1; min-width: 0; position: relative; }
 .wo-copy {
@@ -18,15 +18,31 @@
 }
 .wo-group {
   height: 32px;
-  padding: 0 8px 0 calc(var(--dsh-sidebar-row-padding) + var(--dsh-workspace-indent));
+  box-sizing: border-box;
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  background-clip: padding-box;
+  padding: 0 8px;
+  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent));
   gap: var(--dsh-sidebar-label-gap);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
   font-size: 14px;
-  font-weight: 500;
 }
-.wo-symbol { justify-content: center; width: 16px; color: var(--dsw-alias-label-secondary); }
-.wo-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* WorkspacePin 与原生行共用布局约定。常驻图钉用首列图标槽，临时图钉跟随操作区。 */
+.wo-slot, .wo-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.wo-actions, .wo-chevron { display: none; }
+.wo-chevron { color: var(--dsw-alias-label-caption); }
+.wo-group[aria-expanded=true] .wo-chevron svg { transform: rotate(90deg); }
+.wo-group[data-menu-open] .wo-actions { display: inline-flex; }
+.wo-title { flex: 1; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wo-icon, .wo-selection button {
   cursor: pointer;
   background: transparent;
@@ -36,11 +52,19 @@
   border-radius: var(--dsw-radius-sm);
 }
 .wo-icon { width: 18px; height: 20px; font-size: 18px; justify-content: center; flex: none; }
-.wo-symbol span { display: none; }
+.wo-draft-actions { display: inline-flex; align-items: center; flex: none; }
 @media (hover: hover) {
-  .wo-group:hover .wo-symbol span { display: block; }
-  .wo-group:hover .wo-symbol svg { display: none; }
-  .wo-group:not(:hover):not(:focus-within) :is(.wo-more, [aria-pressed=false]) { opacity: 0; }
+  .wo-group:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
+  .wo-group:hover .wo-chevron, .wo-group:hover .wo-actions { display: inline-flex; }
+  .wo-group:hover .wo-symbol, .wo-project:hover .wo-copy svg { display: none; }
+  :not(:hover) > .wo-draft-actions:not([data-menu-open]) { display: none; }
+  html[data-input-modality=keyboard] :focus-within > .wo-draft-actions { display: inline-flex; }
+}
+@media (hover: none) {
+  .wo-group[aria-expanded=true] .wo-actions { display: inline-flex; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wo-chevron svg { transition: transform 150ms var(--ds-ease-in-out); }
 }
 .wo-empty, .wo-root, .wo-selection {
   color: var(--dsw-alias-label-tertiary);
