@@ -4,11 +4,26 @@ import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
 
 // 右键、键盘和省略号按钮必须带同一个位置。其余插件仍然收到原生 workspaceId。
-function menus(props, decorate, extra) {
+function menus(props, decorate, extra, onDismiss) {
+  // 两种最近列表都通过 getTriggerProps 绑定到行本身。按下时阻止自动滚动，移出行再松开不移除。
+  const middleClick = onDismiss && {
+    onMouseDown(event) {
+      if (event.button === 1) event.preventDefault()
+    },
+    onAuxClick(event) {
+      if (event.button !== 1) return
+      event.preventDefault()
+      event.stopPropagation()
+      onDismiss()
+    },
+  }
   return {
     useContextMenu() {
       const native = props.useContextMenu()
-      return { getTriggerProps: (target, ...args) => native.getTriggerProps(decorate(target), ...args) }
+      return { getTriggerProps: (target, ...args) => ({
+        ...native.getTriggerProps(decorate(target), ...args),
+        ...middleClick,
+      }) }
     },
     renderFactorySlot(name, options) {
       if (name !== 'contextMenu.button') return props.renderFactorySlot(name, options)
@@ -26,8 +41,7 @@ function styleDismiss(button) {
   if (menu) button.className = menu.className
 }
 
-function Dismiss({ groups, recent, t }) {
-  const action = dismissAction(groups, recent, t)
+function Dismiss({ action }) {
   return <Tooltip label={action.label} side="bottom" align="end" delayMs={500} portal>
     <button ref={styleDismiss} type="button" aria-label={action.label}
       onClick={event => { event.stopPropagation(); action.run() }}>
@@ -83,11 +97,12 @@ function sameHeader(before, after) {
 export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, groups, selection, t }) {
   const { id, pinned, recent, row } = item
   const decorate = target => target && ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id, selection }) } })
-  const actions = recent ? <Dismiss groups={groups} recent={recent} t={t}/> :
+  const dismiss = recent && dismissAction(groups, recent, t)
+  const actions = dismiss ? <Dismiss action={dismiss}/> :
     <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')}
       toggle={() => groups.submit({ type: 'pin', id, pinned: !pinned })}/>
   return cloneElement(header, {
-    ...menus(header.props, decorate, actions),
+    ...menus(header.props, decorate, actions, dismiss?.run),
     group: { ...header.props.group, workspaceId: row.workspaceId,
       key: item.kind === 'workspace' ? row.workspaceId : id },
     dropWatermarks: () => header.props.dropWatermarks(key => key === id),
@@ -100,8 +115,9 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, gro
 export function SessionRow({ element, rowKey, recent, groups, t }) {
   const props = element.props
   // 草稿的原生菜单目标为空，仍由同一次 getTriggerProps 绑定移除动作、键盘事件和 opener。
-  const dismiss = recent && <Dismiss groups={groups} recent={recent} t={t}/>
-  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }), dismiss) : {}
+  const action = recent && dismissAction(groups, recent, t)
+  const dismiss = action && <Dismiss action={action}/>
+  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }), dismiss, action.run) : {}
   if (recent) {
     extra.drag = undefined
     // 原生行内快捷操作和右键菜单分别注册。最近会话仍可归档，不能置顶或拖动。
