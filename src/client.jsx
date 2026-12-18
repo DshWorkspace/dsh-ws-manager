@@ -7,8 +7,8 @@ const sidebar = 'sidebar.workspaces'
 const locale = 'dsh-ws-order'
 const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
-    groups: '按分组', create: '新建分组…', multi: '多选工作区', projects: '最近项目', sessions: '最近会话',
-    deleteGroup: '删除分组', rename: '重命名分组', name: '分组名称', cancel: '取消', confirm: '确定',
+    groups: '按分组', groupOptions: '分组选项', projects: '最近项目', sessions: '最近会话',
+    create: '新建分组…', deleteGroup: '删除分组', rename: '重命名分组', name: '分组名称', cancel: '取消', confirm: '确定',
     promote: '只删除分组，里面的项目和子分组将移到上一级。', root: '根层', child: '新建子分组…',
     move: '移动到分组', copyTo: '创建副本到', deleteCopy: '删除副本', copy: '副本', pinGroup: '置顶分组', unpinGroup: '取消置顶分组',
     hideProject: '从最近项目移除', hideSession: '从最近会话移除', selected: '已选 {count} 项', actions: '分组操作',
@@ -17,8 +17,8 @@ const labels = {
     emptyProjects: '这里会显示之后有新活动的项目', emptySessions: '这里会显示之后有新活动的会话',
   },
   en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace',
-    groups: 'By group', create: 'New group…', multi: 'Select workspaces', projects: 'Recent projects', sessions: 'Recent sessions',
-    deleteGroup: 'Delete group', rename: 'Rename group', name: 'Group name', cancel: 'Cancel', confirm: 'Confirm',
+    groups: 'By group', groupOptions: 'Group options', projects: 'Recent projects', sessions: 'Recent sessions',
+    create: 'New group…', deleteGroup: 'Delete group', rename: 'Rename group', name: 'Group name', cancel: 'Cancel', confirm: 'Confirm',
     promote: 'Delete only this group. Its contents will move up one level.', root: 'Top level', child: 'New subgroup…',
     move: 'Move to group', copyTo: 'Create copy in', deleteCopy: 'Delete copy', copy: 'Copy', pinGroup: 'Pin group', unpinGroup: 'Unpin group',
     hideProject: 'Remove from recent projects', hideSession: 'Remove from recent sessions', selected: '{count} selected', actions: 'Group actions',

@@ -13,17 +13,16 @@ const nativeViews = ['workspace', 'workspace-tree', 'flat']
 /** 只在插件内部选择逻辑树。原生菜单仍处理自身三个选项、会话排序和来源筛选。 */
 export function groupMenu(menu, preferences, orderBy, t) {
   const { groups } = preferences
-  const { grouped, tree, online, multi } = groups.getSnapshot()
+  const { grouped, tree, online } = groups.getSnapshot()
   const items = menu.items.flatMap(item => item.id === 'flat'
     ? [item, { id: 'groups', label: t('groups'), icon: <GroupIcon/> }] : [item])
   const selectedIds = menu.selectedIds.filter(id => !grouped || !nativeViews.includes(id))
   if (grouped) {
     selectedIds.push('groups')
-    if (multi) selectedIds.push('multi')
-    const actions = ['create', 'multi', 'projects', 'sessions']
     items.splice(items.findIndex(item => item.id === 'groups') + 1, 0,
       { type: 'separator', id: 'groups-separator' },
-      ...actions.map(id => ({ id, label: t(id), disabled: !online })))
+      { type: 'label', id: 'groups-label', text: t('groupOptions') },
+      ...['projects', 'sessions'].map(id => ({ id, label: t(id), disabled: !online })))
     for (const item of tree?.nodes ?? []) if (item.shown) selectedIds.push(item.id)
   }
   return { items, selectedIds, onSelect(id) {
@@ -33,9 +32,7 @@ export function groupMenu(menu, preferences, orderBy, t) {
     }
     if (id === 'groups') {
       if (!grouped) groups.enter(orderBy, preferences.workspaceKeys)
-    } else if (id === 'multi') groups.patch({ multi: !multi })
-    else if (id === 'create') openDialog(groups, { type: 'create', parent: null })
-    else if (id === 'projects' || id === 'sessions') {
+    } else if (id === 'projects' || id === 'sessions') {
       void groups.submit({ type: 'smart', id, shown: !tree.nodes.find(item => item.id === id).shown })
     } else return menu.onSelect(id)
     menu.onClose()
