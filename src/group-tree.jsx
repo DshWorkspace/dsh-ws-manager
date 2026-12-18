@@ -8,6 +8,7 @@ import styles from './groups.css'
 function useSelection(groups, multi, visible) {
   const [selection, setSelection] = useState([])
   const anchor = useRef()
+  const cancelHold = useRef()
   const eligible = visible.filter(item => item.row && !item.recent).map(item => item.id)
   const selected = new Set(selection)
   const ids = multi ? eligible.filter(id => selected.has(id)) : []
@@ -22,7 +23,10 @@ function useSelection(groups, multi, visible) {
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [groups, multi])
-  useEffect(() => () => groups.patch({ multi: false, dialog: null }), [groups])
+  useEffect(() => () => {
+    cancelHold.current?.()
+    groups.patch({ multi: false, dialog: null })
+  }, [groups])
   function select(id, range) {
     if (!multi) groups.patch({ multi: true })
     const from = eligible.indexOf(anchor.current)
@@ -34,7 +38,42 @@ function useSelection(groups, multi, visible) {
       setSelection(selected.has(id) ? ids.filter(key => key !== id) : [...ids, id])
     }
   }
-  return { ids, select }
+  // 只在单指按住标题期间监听手势。等待时保留原生滚动，第二指即使落在树外也取消。
+  function hold(event, id) {
+    if (event.touches.length !== 1 || event.target.closest('button,input')) return
+    const row = event.currentTarget
+    const { clientX, clientY } = event.touches[0]
+    const press = new AbortController()
+    const options = { signal: press.signal, capture: true }
+    let accepted = false
+    const timer = setTimeout(() => {
+      // 远端更新或排序可能已把按下的行移走。
+      if (!row.contains(document.elementFromPoint(clientX, clientY)) || groups.getSnapshot().multi) return cancel()
+      accepted = true
+      select(id)
+    }, 500)
+    function cancel() {
+      clearTimeout(timer)
+      press.abort()
+      cancelHold.current = undefined
+    }
+    cancelHold.current = cancel
+    window.addEventListener('touchstart', cancel, options)
+    window.addEventListener('touchcancel', cancel, options)
+    window.addEventListener('blur', cancel, { signal: press.signal })
+    window.addEventListener('touchmove', e => {
+      const touch = e.touches[0]
+      if (!accepted && Math.hypot(touch.clientX - clientX, touch.clientY - clientY) > 8) cancel()
+    }, { ...options, passive: true })
+    // 浏览器可能把同一次长按解释为右键或拖动，松手时还会给移动后的标题补发 click。
+    row.addEventListener('contextmenu', e => e.preventDefault(), options)
+    row.addEventListener('dragstart', e => { e.preventDefault(); e.stopPropagation() }, options)
+    window.addEventListener('touchend', e => {
+      if (accepted && e.cancelable) e.preventDefault()
+      cancel()
+    }, { ...options, passive: false })
+  }
+  return { ids, select, hold }
 }
 
 function useTreeDrag(visible, groups, state) {
@@ -145,7 +184,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
   const visible = visibleNodes(roots, byId, native.rowState.archivedFilter === 'only')
   const showRecent = visible.some(item => item.id === 'sessions' && item.open)
   const [recentSection, recentReset] = useRecentSection(Tree, native, showRecent ? recent : [])
-  const { ids, select } = useSelection(groups, multi, visible)
+  const { ids, select, hold } = useSelection(groups, multi, visible)
   const { marker, handlers } = useTreeDrag(visible, groups, state)
   const rowKeys = []
 
@@ -198,6 +237,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
     const heading = !item ? cloneElement(header, { setGroupExpanded: expand }) :
       <div className="wo-heading" data-position={key} data-edge={marker?.marker === key ? marker.edge : undefined}
         data-selected={active || undefined} {...handlers(item, selection)}
+        onTouchStart={selectable && !multi ? event => hold(event, key) : undefined}
         onClickCapture={event => {
           if (!selectable || !(event.ctrlKey || event.metaKey || event.shiftKey) || event.target.closest('button,input')) return
           event.preventDefault()

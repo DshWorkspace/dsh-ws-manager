@@ -56,6 +56,80 @@ async function checkDismiss(row, action) {
   assert.deepEqual(hovered, await layout(menu))
 }
 
+// 通过浏览器输入触摸序列，让原生滚动和松手后的合成点击也参与验收。
+async function checkTouchSelection(page, original, copy) {
+  const desktop = page.viewportSize()
+  await page.setViewportSize({ width: 412, height: 844 })
+  await page.locator('[data-sidebar-opener]').tap()
+  await page.locator('[data-sidebar-drawer] [aria-modal=true]').waitFor()
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const bar = page.locator('.wo-selection')
+  const cancel = bar.getByRole('button', { name: 'Cancel' })
+  const title = original.getByRole('treeitem')
+  const expanded = () => page.locator('.wo-heading [role=treeitem][aria-expanded=true]').evaluateAll(rows => rows.map(row => row.dataset.rowKey))
+  async function press(target) {
+    await target.scrollIntoViewIfNeeded()
+    const box = await target.boundingBox()
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await touch('touchStart', point)
+    return point
+  }
+
+  const start = await press(title)
+  await touch('touchMove', { ...start, y: start.y - 36 })
+  await touch('touchMove', { ...start, y: start.y - 96 })
+  await page.waitForTimeout(550)
+  await touch('touchEnd')
+  assert.ok((await title.boundingBox()).y < start.y - 32, '长按等待期间应能直接滚动')
+  assert.equal(await bar.count(), 0)
+  await press(title)
+  await touch('touchCancel')
+  await page.waitForTimeout(550)
+  assert.equal(await bar.count(), 0, '触摸中断后不能延迟进入多选')
+  const first = await press(title)
+  await touch('touchStart', first, { ...first, x: first.x + 60 })
+  await page.waitForTimeout(550)
+  await touch('touchCancel')
+  assert.equal(await bar.count(), 0, '第二指落下应取消长按')
+  await press(copy.locator('button[aria-pressed=true]'))
+  await page.waitForTimeout(550)
+  await touch('touchCancel')
+  assert.equal(await bar.count(), 0, '长按行内按钮不能进入多选')
+
+  for (const row of [original, copy]) {
+    const before = await expanded()
+    const point = await press(row)
+    await touch('touchMove', { ...point, x: point.x + 2 })
+    await page.waitForTimeout(250)
+    assert.equal(await bar.count(), 0)
+    await row.getByRole('treeitem').dispatchEvent('contextmenu', { button: 2, clientX: point.x, clientY: point.y })
+    await bar.getByText('1 selected').waitFor()
+    await touch('touchEnd')
+    assert.equal(await page.getByRole('menu').count(), 0)
+    assert.ok(await row.getByRole('checkbox').isChecked())
+    assert.deepEqual(await expanded(), before, '长按松手不应触发展开或折叠')
+    if (row === original) {
+      const checkbox = copy.getByRole('checkbox')
+      await checkbox.tap()
+      await bar.getByText('2 selected').waitFor()
+      await checkbox.tap()
+      await bar.getByText('1 selected').waitFor()
+      await title.tap()
+      assert.notDeepEqual(await expanded(), before)
+      assert.ok(await original.getByRole('checkbox').isChecked())
+      await title.tap()
+      assert.deepEqual(await expanded(), before)
+    }
+    await cancel.tap()
+    await bar.waitFor({ state: 'detached' })
+  }
+  await cdp.detach()
+  await page.setViewportSize(desktop)
+  await page.locator('[data-sidebar-drawer]').waitFor({ state: 'detached' })
+  console.log('触屏抽屉长按原行与副本、滑动与双指取消、复选框与标题点按通过')
+}
+
 /** 使用两份独立的浏览器存储，验证真实 Host 的共享状态，不通过 localStorage 传递操作。 */
 export async function testGroups(browser, page, url, errors, codexPath, checkOrders) {
   const button = (name, parent = page) => parent.getByRole('button', { name, exact: true })
@@ -265,6 +339,9 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await touchGroup.press('Space')
   await row('Child', other).nth(1).waitFor()
   assert.deepEqual((await headerLayout(touchGroup)).buttons, expected)
+  const otherBadge = other.getByRole('img', { name: 'Copy' })
+  const otherCopy = row('Child', other).filter({ has: otherBadge })
+  await checkTouchSelection(other, row('Child', other).filter({ hasNot: otherBadge }), otherCopy)
   await copy.hover()
   await button('New session in Child', copy).click()
   await row('Child', other).nth(2).waitFor()
@@ -370,8 +447,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await copy.getByRole('checkbox').check()
   await row('Folder 0').locator('[role=treeitem]').click({ button: 'right' })
   await menu('Move to group').waitFor()
-  await row('Child', other).filter({ has: other.getByRole('img', { name: 'Copy' }) })
-    .locator('[role=treeitem]').click({ button: 'right' })
+  await otherCopy.locator('[role=treeitem]').click({ button: 'right' })
   await other.getByRole('menuitem', { name: 'Delete copy' }).click()
   await copy.waitFor({ state: 'detached' })
   await text('1 selected').waitFor()
