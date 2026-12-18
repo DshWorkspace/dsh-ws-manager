@@ -149,16 +149,18 @@ async function testNative(workspaceIds, button, checkOrders) {
     const icon = active ? 'fill' : 'outline'
     await action.locator(`[data-icon="dsw-icon-pin-${icon}-regular"]`).waitFor()
     await workspace.evaluate(node => Promise.allSettled(node.getAnimations().map(animation => animation.finished)))
-    const { offset, reachable } = await action.evaluate(button => {
+    const { offset, right, reachable } = await action.evaluate(button => {
       const { x, y, width, height } = button.getBoundingClientRect()
       const row = button.closest('[data-row-key]').getBoundingClientRect()
       return {
         offset: y + height / 2 - row.y - row.height / 2,
+        right: row.right - x - width / 2,
         reachable: button.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
       }
     })
     assert.ok(Math.abs(offset) <= 1, `图钉与工作区行的垂直偏差为 ${offset}px`)
     assert.equal(reachable, true)
+    return right
   }
   const options = button('View options')
   const order = async (...names) => {
@@ -182,11 +184,14 @@ async function testNative(workspaceIds, button, checkOrders) {
   await page.mouse.move(900, 600)
   assert.equal(await pin(other).isVisible(), false)
   await other.hover()
-  await checkPin(other, false)
+  const unpinnedRight = await checkPin(other, false)
   await pin(other).click()
   await page.mouse.move(900, 600)
   await order('Other', 'Parent', 'Child')
-  await checkPin(other, true)
+  const pinnedRight = await checkPin(other, true)
+  await other.hover()
+  assert.equal(await checkPin(other, true), pinnedRight, '悬停时常驻图钉不应横移')
+  assert.equal(unpinnedRight, pinnedRight, '空心与实心图钉应处于同一位置')
   assert.equal(await other.getAttribute('aria-expanded'), 'false')
   await page.reload()
   await order('Other', 'Parent')
@@ -265,12 +270,18 @@ async function testNative(workspaceIds, button, checkOrders) {
   if (pulse) {
     await child.click()
     const running = child.getByRole('img', { name: '1 session running' })
-    await running.waitFor()
+    // Workspace Pulse 悬停时隐藏计数，移开后检查计数和常驻图钉共存时的位置。
+    async function checkRunning() {
+      await main.hover()
+      await running.waitFor()
+    }
+    await checkRunning()
     await child.hover()
     await pin(child).click()
-    await running.waitFor()
+    await checkRunning()
+    assert.equal(await checkPin(child, true), pinnedRight, '运行计数不应挤动图钉')
     await pin(child, true).click()
-    await running.waitFor()
+    await checkRunning()
     reply.resolve()
     await running.waitFor({ state: 'detached' })
     await child.click()

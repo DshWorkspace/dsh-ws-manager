@@ -14,7 +14,8 @@ async function headerLayout(row) {
       title: [box.left - rect.left, rect.right - box.right, box.height, getComputedStyle(title).fontWeight],
       buttons: buttons.map(button => {
         const { x, y, width, height } = button.getBoundingClientRect()
-        return [rect.right - x - width / 2, y + height / 2 - rect.top, width, height, getComputedStyle(button).color]
+        return [rect.right - x - width / 2, y + height / 2 - rect.top, width, height,
+          getComputedStyle(button).color, button.hasAttribute('aria-pressed')]
       }),
     }
   })
@@ -179,9 +180,11 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   assert.equal(pinned.buttons.length, 1)
   await project.hover()
   const hover = await headerLayout(project)
-  // 分组没有新建会话，最右侧是「…」。图钉与相邻按钮的间距应保持一致。
-  const [pin, more, create] = hover.buttons
-  const expected = [[create[0] + pin[0] - more[0], ...pin.slice(1)], create]
+  // 分组没有新建会话，「…」占用工作区「＋」的位置，图钉始终在最右侧。
+  const [more, create, pin] = hover.buttons
+  assert.deepEqual(pin, pinned.buttons[0])
+  assert.ok(more[0] > create[0] && create[0] > pin[0])
+  const expected = [create, pin]
   for (const heading of [development, group('Recent projects')]) {
     await away()
     assert.deepEqual(await headerLayout(heading), idle)
@@ -194,6 +197,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     await away()
     const resting = await headerLayout(heading)
     assert.deepEqual(resting.buttons, pinned.buttons)
+    await heading.hover()
+    assert.deepEqual((await headerLayout(heading)).buttons, expected)
     assert.equal(resting.background, idle.background)
     assert.equal(await heading.getAttribute('aria-expanded'), 'true')
     await heading.click({ button: 'right' })

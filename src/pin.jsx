@@ -13,7 +13,8 @@ export function WorkspacePin({ pinned, label, toggle }) {
     const button = actions.querySelector(':scope > button') ?? actions.querySelector('button')
     if (!button) return
     const holder = row.ownerDocument.createElement('span')
-    actions.before(holder)
+    // 操作区显隐时只向标题一侧伸缩，图钉始终留在行末。
+    actions.after(holder)
     // 沿用同行操作区与按钮的样式，CSS Modules 的类名由实际加载的 DSH 决定。
     const slotClass = row.firstElementChild.classList[0]
     setSeat({ holder, row, actions, buttonClass: button.className, slotClass })
