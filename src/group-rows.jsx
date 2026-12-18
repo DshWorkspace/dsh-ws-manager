@@ -1,5 +1,5 @@
 import { IconPinFillRegular, IconPinOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { cloneElement, useId } from 'react'
+import { cloneElement, memo, useId } from 'react'
 import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
 
@@ -44,7 +44,28 @@ export function GroupHeader({ item, native, groups, toggle, t }) {
   </div>
 }
 
-export function WorkspaceHeader({ header, item, groups, toggle, selection, t }) {
+// 原生树每次派生都会重建 group、会话数组和拖动回调。标题只依赖行信息及仍由原生处理的操作。
+function sameHeader(before, after) {
+  const { header, item } = before
+  const next = after.header
+  if (header.type !== next.type || before.locale !== after.locale || before.t !== after.t
+    || before.groups !== after.groups || before.selection !== after.selection
+    || item.id !== after.item.id || item.kind !== after.item.kind || item.pinned !== after.item.pinned
+    || item.row.workspaceId !== after.item.row.workspaceId || item.recent?.key !== after.item.recent?.key
+    || item.recent?.activity !== after.item.recent?.activity) return false
+  const a = header.props
+  const b = next.props
+  if (Object.keys(a).length !== Object.keys(b).length || Object.keys(a.group).length !== Object.keys(b.group).length) return false
+  // 逻辑树不使用原生的嵌套、工作区拖动或折叠回调。只有打开的行能清除自己的“显示更多”。
+  for (const key of Object.keys(b)) {
+    if (key === 'group' || key === 'parents' || key === 'drag' || key === 'setGroupExpanded') continue
+    if (key === 'dropWatermarks' && !b.group.expanded) continue
+    if (a[key] !== b[key]) return false
+  }
+  return Object.keys(b.group).every(key => key === 'sessions' || a.group[key] === b.group[key])
+}
+
+export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, groups, selection, t }) {
   const { id, pinned, recent, row } = item
   const decorate = target => ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id, selection }) } })
   const actions = recent ? <Dismiss groups={groups} recent={recent} t={t}/> :
@@ -56,9 +77,9 @@ export function WorkspaceHeader({ header, item, groups, toggle, selection, t }) 
       key: item.kind === 'workspace' ? row.workspaceId : id },
     dropWatermarks: () => header.props.dropWatermarks(key => key === id),
     drag: undefined,
-    setGroupExpanded: (_, expanded) => toggle(expanded),
+    setGroupExpanded: (_, expanded) => groups.expand(id, expanded),
   })
-}
+}, sameHeader)
 
 /** 原生 SessionNodeItem 负责状态、菜单、快捷操作和权限。动画键单独带位置，不改会话 ID。 */
 export function SessionRow({ element, rowKey, recent, groups, t }) {

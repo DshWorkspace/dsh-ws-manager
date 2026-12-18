@@ -60,7 +60,7 @@ function orderTree(tree, ranks, afterDrop) {
 /** 对来源插件已筛选的最终列表排序。保留组件的原始 props，允许外层继续筛选或扩展菜单。 */
 export function withWorkspaceOrder(Native, preferences, enabled, toggle, t) {
   const { groups } = preferences
-  const useGroups = () => useSyncExternalStore(groups.subscribe, groups.getSnapshot)
+  const useGroups = () => useSyncExternalStore(groups.subscribe, groups.getView)
   const components = new WeakMap()
   const flatViews = new WeakMap()
   function asTree(state) {
@@ -79,7 +79,7 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t) {
   const wrappers = {
     browser: Browser => function WorkspaceBrowser(props) {
       const active = useSyncExternalStore(enabled.subscribe, enabled.getSnapshot)
-      const { grouped } = useGroups()
+      const grouped = useSyncExternalStore(groups.subscribe, () => groups.getSnapshot().grouped)
       // 逻辑树也需要原生 SessionTree 提供会话行。保留原生 flat 偏好供切回和停用时恢复。
       const tree = Browser(active && grouped && props.useStore ? { ...props,
         useStore: select => props.useStore(state => select(asTree(state))),

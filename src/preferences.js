@@ -78,7 +78,14 @@ export function workspacePreferences(ctx, t) {
   ctx.effect(() => {
     const stop = saved.subscribe(refresh)
     const stopList = list.subscribe(refresh)
-    const stopGroup = groups.subscribe(refresh)
+    // 本页展开、多选和弹窗都不会改变目录身份；仅折叠偏好的回执也不需要重新核对。
+    let previous = groups.getView()
+    const stopGroup = groups.subscribe(() => {
+      const next = groups.getView()
+      const changed = next.tree !== previous.tree || next.online !== previous.online
+      previous = next
+      if (changed) refresh()
+    })
     const sync = event => {
       if (event.key !== name) return
       const current = read(name)
@@ -95,7 +102,7 @@ export function workspacePreferences(ctx, t) {
   return {
     ...view,
     setOrderBy(orderBy) { saved.update(state => { state.orderBy = orderBy }) },
-    groups, sessionKey,
+    groups, sessionKey, locale: ctx.locale,
     original: id => originals.get(key(id)),
     workspaceKeys: () => list.getSnapshot().items.filter(row => !row.preview).map(row => key(row.workspaceId)),
     toggle(id) {

@@ -5,11 +5,16 @@ export function sharedGroups(ctx, t) {
   const url = new URL('api/workspace-groups', document.baseURI)
   const state = createSnapshotStore({ online: false, grouped: false, order: 'updated', expansion: {}, multi: false })
   const get = state.getSnapshot
-  const patch = change => state.set({ ...get(), ...change })
+  let view = get()
+  // 菜单和写入始终读取最新修订。只更新已保存的折叠偏好时，不让列表重复渲染。
+  function patch(change, render = true) {
+    if (render) view = { ...view, ...change }
+    state.set({ ...get(), ...change })
+  }
   let source, pendingView, tail = Promise.resolve()
   const life = new AbortController()
 
-  function receive(tree) {
+  function receive(tree, change) {
     const current = get().tree
     if (current && current.revision > tree.revision) return
     if (!current) {
@@ -17,7 +22,11 @@ export function sharedGroups(ctx, t) {
         .map(item => [item.id, item.expanded]))
       if (tree.looseExpanded !== undefined) expansion[''] = tree.looseExpanded
       patch({ tree, grouped: tree.grouped, order: tree.order, expansion, online: true, failed: false })
-    } else if (tree.revision !== current.revision || !get().online) patch({ tree, online: true, failed: false })
+    } else if (tree.revision !== current.revision || !get().online) {
+      // 跳过修订或断线重连时，完整快照可能还包含结构编辑。
+      const preferenceOnly = get().online && change === 'expand' && tree.revision === current.revision + 1
+      patch({ tree, online: true, failed: false }, !preferenceOnly)
+    }
   }
   function connect() {
     source?.close()
@@ -25,7 +34,8 @@ export function sharedGroups(ctx, t) {
     source.onmessage = event => {
       const enterView = pendingView
       pendingView = undefined
-      receive(JSON.parse(event.data))
+      const { change, ...tree } = JSON.parse(event.data)
+      receive(tree, change)
       enterView?.()
     }
     source.onerror = () => patch({ online: false, failed: true })
@@ -52,10 +62,9 @@ export function sharedGroups(ctx, t) {
       }
       if (!response.ok) throw new Error(String(response.status))
       const { tree, reveal } = await response.json()
-      receive(tree)
+      receive(tree, action.type)
       if (action.type === 'view') patch({ order: tree.order, multi: false })
       if (action.type === 'order' || action.drag && reveal) patch({ order: tree.order })
-      if (action.type === 'expand') patch({ expansion: { ...get().expansion, [action.id]: action.expanded } })
       if (reveal) {
         const index = new Map(tree.nodes.map(item => [item.id, item]))
         const expansion = { ...get().expansion }
@@ -74,6 +83,14 @@ export function sharedGroups(ctx, t) {
     return queued
   }
 
+  // 当前页立即生效。保存沿用串行队列和失败提示，旧回执不得覆盖后续点击或搜索定位。
+  function expand(id, expanded, save = true) {
+    const { expansion, online } = get()
+    if (expansion[id] === expanded) return
+    patch({ expansion: { ...expansion, [id]: expanded } })
+    if (save && online && !id.startsWith('recent-')) void submit({ type: 'expand', id, expanded })
+  }
+
   function enter(order, workspaceKeys) {
     const { tree, online } = get()
     patch({ grouped: true, order: tree?.initialized ? tree.order : order })
@@ -90,5 +107,5 @@ export function sharedGroups(ctx, t) {
     if (get().online) void submit({ type: 'view', grouped: false, order })
   }
 
-  return { ...state, patch, submit, connect, enter, leave, menus: ctx.contextMenus }
+  return { ...state, getView: () => view, patch, submit, expand, connect, enter, leave, menus: ctx.contextMenus }
 }

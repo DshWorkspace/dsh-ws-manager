@@ -45,7 +45,7 @@ export function apply(ctx) {
           const result = changeGroups(previous, action)
           if (result.tree !== previous) {
             await store.set(result.tree)
-            const message = frame(result.tree)
+            const message = frame({ ...result.tree, change: action.type })
             for (const stream of streams) stream.write(message)
           }
           send(200, result)

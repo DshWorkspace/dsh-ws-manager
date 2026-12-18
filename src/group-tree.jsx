@@ -1,5 +1,5 @@
 import { currentRowSessionId } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
-import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { dropPosition, groupView, visibleNodes } from './group-view.js'
 import { GroupDialog } from './group-menu.jsx'
 import { GroupHeader, RecentSessions, SessionRow, WorkspaceHeader } from './group-rows.jsx'
@@ -58,7 +58,7 @@ function useTreeDrag(visible, groups, state) {
       onPointerDownCapture(e) {
         if (!item || e.button !== 0) return
         // 按下到开始拖动之间，滚动或活动排序可能把另一行移到指针下。
-        pressed.current = { id: item.id, ids: selection ?? [item.id], revision: state.tree.revision }
+        pressed.current = { id: item.id, ids: selection ?? [item.id], revision: groups.getSnapshot().tree.revision }
       },
       onPointerUp() { pressed.current = undefined },
       onDragStart(e) {
@@ -110,15 +110,12 @@ export function GroupStatus({ groups, state, t }) {
 /** 用位置 ID 隔开原生树中的会话拖动与“显示更多”。发往来源的操作换回真实工作区 ID。 */
 export function GroupTree({ Tree, native, preferences, state, t }) {
   const { groups } = preferences
+  const locale = preferences.locale.getSnapshot()
   const { expansion, multi, dialog, reveal } = state
-  const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, currentRowSessionId(native.list))
+  const current = useMemo(() => currentRowSessionId(native.list), [native.list])
+  const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, current)
   const container = useRef(null)
-  function expand(id, expanded, save = true) {
-    const values = groups.getSnapshot().expansion
-    if (values[id] === expanded) return
-    if (save && state.online && !id.startsWith('recent-')) return groups.submit({ type: 'expand', id, expanded })
-    groups.patch({ expansion: { ...values, [id]: expanded } })
-  }
+  const { expand } = groups
   const tree = Tree({
     ...native,
     nestWorkspaces: false, workspaces: projected, groupExpansion: expansion,
@@ -167,7 +164,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
         {multi && selectable && <input type="checkbox" checked={active} readOnly aria-label={item.row.title}
           onClick={event => select(key, event.shiftKey)}/>}
         <div className="wo-project">
-          <WorkspaceHeader header={header} item={item} groups={groups} toggle={value => expand(key, value)}
+          <WorkspaceHeader header={header} item={item} groups={groups} locale={locale}
             selection={selection} t={t}/>
           {copy && <span className="wo-copy" title={t('copy')} aria-label={t('copy')} role="img">
             <svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" fill="var(--dsw-specific-sidebar-fill)" strokeWidth="1.4">

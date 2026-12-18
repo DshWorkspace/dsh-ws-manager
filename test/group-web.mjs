@@ -41,10 +41,39 @@ export async function testGroups(browser, page, url, errors, codexPath) {
   await button('Move to group').click()
   await menu('New group…').click()
   await enterName('DSH开发')
-  await group('DSH开发').click()
-  await row('Child').waitFor({ state: 'detached' })
-  assert.equal(await row('Other').count(), 0)
-  await group('DSH开发').click()
+  // 卡住第一次保存。第二次点按必须在 Host 回复前生效，旧回执也不能让分组闪回。
+  const resume = Promise.withResolvers()
+  const expansion = request => request.url().endsWith('/api/workspace-groups') && request.method() === 'POST'
+    && request.postDataJSON().action.type === 'expand'
+  const waitForSave = async route => {
+    if (expansion(route.request())) await resume.promise
+    await route.continue()
+  }
+  await page.route('**/api/workspace-groups', waitForSave)
+  const development = group('DSH开发')
+  const [collapse] = await Promise.all([page.waitForRequest(expansion), development.click()])
+  assert.equal(collapse.postDataJSON().action.expanded, false)
+  let changes
+  try {
+    await row('Child').waitFor({ state: 'detached' })
+    assert.equal(await row('Other').count(), 0)
+    await development.click()
+    await row('Child').waitFor()
+    changes = await development.evaluateHandle(el => {
+      let count = 0
+      const observer = new MutationObserver(records => { count += records.length })
+      observer.observe(el, { attributes: true, attributeFilter: ['aria-expanded'] })
+      return () => { observer.disconnect(); return count }
+    })
+  } finally {
+    resume.resolve()
+  }
+  const savedOpen = await page.waitForResponse(r => expansion(r.request()) && r.request().postDataJSON().action.expanded)
+  assert.equal(savedOpen.status(), 200)
+  await page.unroute('**/api/workspace-groups', waitForSave)
+  assert.equal((await snapshot()).nodes.find(node => node.title === 'DSH开发').expanded, true)
+  assert.equal(await changes.evaluate(stop => stop()), 0)
+  await changes.dispose()
   await option('New group…')
   await enterName('浏览器插件')
   await option('Select workspaces')
@@ -210,17 +239,29 @@ export async function testGroups(browser, page, url, errors, codexPath) {
   await group('Subgroup').waitFor({ state: 'detached' })
   await group('浏览器插件').click()
   await group('Subgroup').waitFor()
-  // 模拟写入失败，失败的置顶在恢复连接后仍不得出现。
-  await page.route('**/api/workspace-groups', async route => {
+  // 模拟写入失败。折叠仅在当前页生效，重连不能把它当成 Host 已保存的偏好。
+  const failWrite = async route => {
     if (route.request().method() === 'POST') await route.fulfill({ status: 503 })
     else await route.continue()
-  })
+  }
+  const retry = button('Retry', page.locator('.wo-tree'))
+  await page.route('**/api/workspace-groups', failWrite)
+  await group('浏览器插件').click()
+  await retry.waitFor()
+  await group('Subgroup').waitFor({ state: 'detached' })
+  await retry.click()
+  await page.locator('.wo-tree [role=status]').waitFor({ state: 'detached' })
+  assert.equal((await snapshot()).nodes.find(item => item.title === '浏览器插件').expanded, true)
+  assert.equal(await group('浏览器插件').getAttribute('aria-expanded'), 'false')
+  // 断线前未保存的置顶在恢复连接后仍不得出现。
   await button('Pin group', group('浏览器插件')).click()
-  await button('Retry', page.locator('.wo-tree')).waitFor()
-  await page.unroute('**/api/workspace-groups')
-  await button('Retry', page.locator('.wo-tree')).click()
+  await retry.waitFor()
+  await page.unroute('**/api/workspace-groups', failWrite)
+  await retry.click()
   await page.locator('.wo-tree [role=status]').waitFor({ state: 'detached' })
   assert.equal((await snapshot()).nodes.find(item => item.title === '浏览器插件').pinned, false)
+  await group('浏览器插件').click()
+  await group('Subgroup').waitFor()
   console.log('写入失败与重连恢复通过')
   if (codexPath) {
     // 使用真实来源插件的归组与菜单，用隔离的目录响应代替个人 Codex 服务。
@@ -261,6 +302,19 @@ export async function testGroups(browser, page, url, errors, codexPath) {
     console.log('Codex、ACP、聚合和原生页面共享视图、分组与置顶，保留 Agents 菜单')
   }
   if (!codexPath) {
+    // 翻译函数的引用在切换语言后仍相同，复用标题时也应更新原生菜单和插件按钮。
+    await button('Account menu').click()
+    await menu('Settings').click()
+    const settings = page.locator('[data-shortcut-modal=settings]')
+    await button('General', settings).click()
+    await button('English', settings).click()
+    await menu('中文').click()
+    await row('Other').locator('button[aria-label="置顶工作区"]').waitFor({ state: 'attached' })
+    await row('Other').locator('button[aria-label="在“Other”中新建会话"]').waitFor({ state: 'attached' })
+    await button('中文', settings).click()
+    await menu('English').click()
+    await page.keyboard.press('Escape')
+    await row('Other').locator('button[aria-label="Pin workspace"]').waitFor({ state: 'attached' })
     await button('Plugins').click()
     const plugin = page.locator('[data-plugin-package="dsh-ws-order"]')
     await plugin.getByRole('switch').click()
