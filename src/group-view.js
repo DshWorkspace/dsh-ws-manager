@@ -72,6 +72,25 @@ export function groupView({ workspaces, list, rowState }, preferences, state, cu
   return { roots: arrange(null), index, accounts, projected, recent }
 }
 
+/** 只标注原生分区实际显示的会话。一次扫描批量匹配，和 DSH 的 owningGroupKey 一样取首个所属工作区。 */
+export function recentWorkspaceLabels(workspaces, ids) {
+  if (!ids.length) return []
+  const owners = new Map(ids.map(id => [id, undefined]))
+  for (const row of workspaces) {
+    for (const id of row.sessionIds) {
+      if (owners.has(id) && !owners.get(id)) owners.set(id, row)
+    }
+  }
+  return ids.map((id, i) => {
+    const row = owners.get(id)
+    if (!row) return
+    // 使用同一份原生工作区记录判断相邻关系，同名目录仍然分开。
+    const position = owners.get(ids[i - 1]) === row ? 'continuation'
+      : owners.get(ids[i + 1]) === row ? 'start' : 'single'
+    return { title: row.title, position }
+  })
+}
+
 /** 空归档分支不显示。原生树负责根据当前筛选判断一个工作区是否有可见归档。 */
 export function visibleNodes(roots, sections, archived) {
   const result = []

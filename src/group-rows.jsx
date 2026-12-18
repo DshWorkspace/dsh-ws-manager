@@ -112,7 +112,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, gro
 }, sameHeader)
 
 /** 原生 SessionNodeItem 负责状态、菜单、快捷操作和权限。动画键单独带位置，不改会话 ID。 */
-export function SessionRow({ element, rowKey, recent, groups, t }) {
+export function SessionRow({ element, rowKey, recent, workspace, groups, t }) {
   const props = element.props
   // 草稿的原生菜单目标为空，仍由同一次 getTriggerProps 绑定移除动作、键盘事件和 opener。
   const action = recent && dismissAction(groups, recent, t)
@@ -129,10 +129,16 @@ export function SessionRow({ element, rowKey, recent, groups, t }) {
   const blank = recent && props.node.blank
   const attributes = { 'data-row-key': rowKey }
   if (recent) Object.assign(attributes, { draggable: false, onDragStart: undefined })
-  if (blank) {
-    // 草稿没有原生操作区，且不可拖动。此时仅本行菜单打开会禁用悬浮卡片。
+  if (workspace) {
+    attributes['data-wo-workspace'] = workspace.position
+    attributes['aria-description'] = workspace.title
+  }
+  if (blank || workspace) {
+    // 标签跟随原生行动画，连续会话只在首行绘制名称。草稿没有原生操作区。
     attributes.children = <>{anchor.props.children}
-      <span className="wo-draft-actions" data-menu-open={card.props.disabled || undefined}>{dismiss}</span>
+      {blank && <span className="wo-draft-actions" data-menu-open={card.props.disabled || undefined}>{dismiss}</span>}
+      {workspace && workspace.position !== 'continuation' &&
+        <span className="wo-workspace-label" aria-hidden="true">{workspace.title}</span>}
     </>
   }
   return cloneElement(card, { anchor: cloneElement(anchor, attributes) })

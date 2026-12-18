@@ -36,6 +36,42 @@ async function sessionLayout(heading, rows) {
   }), { left: x + title[0], bottom: y + height })
 }
 
+// 对比标签实际位置，覆盖移除、分页导致的角标和组头互换。
+function isCornerLabel(label) {
+  return label.evaluate(el => el.getBoundingClientRect().bottom > el.parentElement.getBoundingClientRect().bottom)
+}
+
+async function checkRecentGroup(heading, rows, nativeLayout) {
+  const page = heading.page()
+  const label = rows.locator('.wo-workspace-label')
+  assert.deepEqual(await label.allTextContents(), ['Child'])
+  const box = await label.boundingBox()
+  const header = await heading.boundingBox()
+  assert.ok(box.y >= header.y + header.height)
+  const layout = await sessionLayout(heading, rows)
+  layout[0].gap -= box.y + box.height - (header.y + header.height)
+  assert.deepEqual(layout, nativeLayout, '除组头外，原生会话行高、间距与对齐不变')
+  const lines = await rows.evaluateAll(items => items.map(row => {
+    const line = getComputedStyle(row, '::before')
+    return [parseFloat(line.width), parseFloat(line.height), row.getAttribute('aria-description')]
+  }))
+  for (const [i, [width, height, description]] of lines.entries()) {
+    assert.ok(width > 0 && width < 4)
+    assert.equal(height, nativeLayout[i].height + nativeLayout[i].gap)
+    assert.equal(description, 'Child')
+  }
+  const colors = () => label.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])
+  const light = await colors()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.locator('body[data-ds-dark-theme]').waitFor()
+  const dark = await colors()
+  assert.equal(dark[1], light[0])
+  assert.notEqual(dark[0], light[0])
+  assert.notEqual(light[0], light[1])
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.locator('body[data-ds-dark-theme]').waitFor({ state: 'detached' })
+}
+
 // 用同行「…」作参照，检查图标是否居中、点击范围和悬停样式是否一致。
 async function checkDismiss(row, action) {
   await row.hover()
@@ -222,7 +258,12 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await changes.dispose()
   await submenu(row('Folder 3'), 'Move to group', 'New group…')
   await enterName('浏览器插件')
-  await submenu(row('Folder 3'), 'Move to group', 'Top level')
+  // 移动回执会退出多选，等它完成再开始下一次选择。
+  await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/api/workspace-groups') && r.request().method() === 'POST'
+      && r.request().postDataJSON().action.type === 'move'),
+    submenu(row('Folder 3'), 'Move to group', 'Top level'),
+  ])
   await row('Folder 1').locator('[role=treeitem]').click({ modifiers: ['Control'] })
   await row('Folder 0').getByRole('checkbox').check()
   await text('2 selected').waitFor()
@@ -354,6 +395,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   const draft = page.locator('[data-row-key^="session:recent:"]').first()
   const dismiss = button('Remove from recent sessions', draft)
   await draft.waitFor()
+  const workspaceLabel = draft.locator('.wo-workspace-label')
+  assert.equal(await workspaceLabel.innerText(), 'Child')
   await away()
   assert.equal(await dismiss.isVisible(), false)
   await draft.hover()
@@ -375,12 +418,16 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   const spacing = await recent.last().evaluate(async row => {
     await Promise.allSettled(row.getAnimations().map(a => a.finished))
     const tree = row.closest('[role=tree]')
+    const rect = row.getBoundingClientRect()
+    const label = row.querySelector('.wo-workspace-label').getBoundingClientRect()
     return {
-      afterSession: row.parentElement.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom,
+      corner: label.left > rect.x + rect.width / 2 && label.right <= rect.right && label.bottom > rect.bottom,
+      afterLabel: row.parentElement.getBoundingClientRect().bottom - label.bottom,
       sidebarBottom: getComputedStyle(tree).paddingBottom,
     }
   })
-  assert.deepEqual(spacing, { afterSession: 0, sidebarBottom: '16px' }, '仅侧栏末尾为渐隐留白')
+  assert.ok(spacing.corner && spacing.afterLabel >= 0 && spacing.afterLabel <= 2, '右下角标签完整显示，分区末尾无额外留白')
+  assert.equal(spacing.sidebarBottom, '16px', '仅侧栏末尾为渐隐留白')
   await checkDismiss(recent.first(), button('Remove from recent sessions', recent.first()))
   assert.equal(await button('Pin session', recent.first()).count(), 0)
   await recent.first().click({ button: 'right' })
@@ -412,7 +459,9 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   const nativeLayout = await sessionLayout(original.getByRole('treeitem'), local)
   assert.deepEqual(await sessionLayout(recentProject.getByRole('treeitem'), childSession), nativeLayout)
   const recentHeading = group('Recent sessions')
-  assert.deepEqual(await sessionLayout(recentHeading, recent), nativeLayout)
+  assert.equal(await local.locator('.wo-workspace-label').count(), 0)
+  assert.equal(await childSession.locator('.wo-workspace-label').count(), 0)
+  await checkRecentGroup(recentHeading, recent, nativeLayout)
   const expandedBox = await recentHeading.boundingBox()
   await recentHeading.press('Space')
   await recent.first().waitFor({ state: 'detached' })
@@ -423,6 +472,9 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await recent.first().hover()
   await dismiss.click()
   await recent.nth(1).waitFor({ state: 'detached' })
+  assert.equal(await workspaceLabel.innerText(), 'Child')
+  assert.ok(await isCornerLabel(workspaceLabel))
+  console.log('最近会话工作区角标、连续组头与竖线、主题切换和移除后恢复角标通过')
   await recent.first().click()
   await childSession.nth(1).waitFor({ state: 'detached' })
   await childSession.click({ button: 'middle' })
@@ -571,9 +623,15 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   console.log('写入失败与重连恢复通过')
   if (codexPath) {
     // 使用真实来源插件的归组与菜单，用隔离的目录响应代替个人 Codex 服务。
+    const longName = 'A workspace with a long name that does not fit in the sidebar'
+    const projects = [{ id: 'sample', name: 'CodexChild', roots: [{ path: codexPath }] },
+      { id: 'other', name: longName, roots: [{ path: codexPath + '/second' }] }]
+    const now = Math.floor(Date.now() / 1000)
+    const threads = [1, 0, 0, 1, 0, 0].map((project, i) => ({
+      id: 'chat-' + i, name: 'Chat ' + i, updatedAt: now - i, projectId: projects[project].id, cwd: projects[project].roots[0].path,
+    }))
     await page.context().route('**/api/codex/catalog*', route => route.fulfill({ json: {
-      projects: [{ id: 'sample', name: 'CodexChild', roots: [{ path: codexPath }] }],
-      threads: [], workspacePaths: {}, complete: true,
+      projects, threads, workspacePaths: {}, complete: true,
     } }))
     await page.context().route('**/api/codex/archived*', route => route.fulfill({ json: { threads: [], workspacePaths: {} } }))
     await page.context().route('**/api/acp/sessions*', route => route.fulfill({ json: {
@@ -590,6 +648,24 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
       return tab
     }
     const codex = await openMode('codex')
+    const section = codex.locator('[data-wo-recent]')
+    const chats = session(section)
+    const names = section.locator('.wo-workspace-label')
+    await chats.nth(4).waitFor()
+    assert.ok(await isCornerLabel(names.last()))
+    assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild', longName, 'CodexChild'])
+    assert.ok(await names.first().evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'))
+    const more = section.locator('[data-row-key="overflow:recent"]')
+    await more.click()
+    await chats.nth(5).waitFor()
+    assert.deepEqual(await chats.evaluateAll(rows => rows.map(row => row.dataset.rowKey)),
+      threads.map(thread => 'session:recent:' + thread.id))
+    assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild', longName, 'CodexChild'])
+    assert.equal(await isCornerLabel(names.last()), false)
+    await chats.nth(3).click({ button: 'middle' })
+    await chats.nth(5).waitFor({ state: 'detached' })
+    assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild'])
+    console.log('最近会话按活动时间排列，长名省略、显示更多和移除后合并相邻标签通过')
     const project = row('CodexChild', codex).filter({ has: codex.locator('button[aria-pressed]') })
     await project.hover()
     await button('Pin workspace', project).click()

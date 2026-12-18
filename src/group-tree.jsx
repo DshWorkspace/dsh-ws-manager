@@ -1,6 +1,6 @@
 import { currentRowSessionId } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
 import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { dropPosition, groupView, visibleNodes } from './group-view.js'
+import { dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from './group-view.js'
 import { GroupDialog } from './group-menu.jsx'
 import { GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
 import styles from './groups.css'
@@ -214,14 +214,16 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
     const details = section === recentSection && item.open ? new Map(recent.map(item => [item.id, item.recent])) : null
     // 原生会话把当前草稿提到最前，最近会话只按活动时间排序。
     const ordered = details ? sessions.toSorted((a, b) => b.props.node.updatedAt - a.props.node.updatedAt) : sessions
-    const children = ordered.map(element => {
+    const labels = details && recentWorkspaceLabels(native.workspaces, ordered.map(element => element.key))
+    const children = ordered.map((element, i) => {
       const rowKey = 'session:' + section.key + ':' + element.key
       rowKeys.push(rowKey)
-      return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details?.get(element.key)} groups={groups} t={t}/>
+      return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details?.get(element.key)}
+        workspace={labels?.[i]} groups={groups} t={t}/>
     })
     const content = details && !details.size ? <div className="wo-empty">{t('emptySessions')}</div> : children
     if (overflow) rowKeys.push(overflow.props['data-row-key'])
-    return cloneElement(section, { key: item?.id ?? section.key,
+    return cloneElement(section, { key: item?.id ?? section.key, 'data-wo-recent': details ? true : undefined,
       style: { '--dsh-workspace-indent': (item?.depth ?? 0) * 12 + 'px' } }, heading, content, overflow)
   }
 

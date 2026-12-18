@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { changeGroups, groupDomain, InvalidChange } from '../src/groups.js'
-import { collapsedRows, dropPosition, groupView, visibleNodes } from '../src/group-view.js'
+import { collapsedRows, dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from '../src/group-view.js'
 
 const items = (...keys) => keys.map(key => ({ key, aliases: [], pinned: false }))
 const sync = rows => ({ type: 'sync', rows })
@@ -156,6 +156,19 @@ test('智能组起点、关闭后更新、移除与恢复、归档和来源筛�
   check([], [])
   data.rowState.archivedFilter = 'only'
   assert.equal(render().index.has('sessions'), false)
+})
+
+test('最近会话只合并可见的连续工作区，同名目录、未分组和显示更多按当前顺序重新判断', () => {
+  const a = { workspaceId: 'a', title: 'App', sessionIds: ['a1', 'a2', 'a3', 'a4', 'a5'] }
+  const b = { workspaceId: 'b', title: 'App', sessionIds: ['b1', 'a2'] }
+  const labels = (...ids) => recentWorkspaceLabels([a, b], ids)
+  const positions = (...ids) => labels(...ids).map(label => label?.position)
+  assert.deepEqual(positions('a1', 'a2', 'b1', 'a3'), ['start', 'continuation', 'single', 'single'])
+  assert.deepEqual(positions('a1', 'a2', 'a3', 'loose', 'a4'), ['start', 'continuation', 'continuation', undefined, 'single'])
+  assert.deepEqual(positions('a1', 'a2', 'a3', 'loose', 'a4', 'a5'),
+    ['start', 'continuation', 'continuation', undefined, 'start', 'continuation'])
+  b.title = 'Other'
+  assert.deepEqual(labels('b1', 'a2'), [{ title: 'Other', position: 'single' }, { title: 'App', position: 'single' }])
 })
 
 test('嵌套分组活动可穿透折叠，筛掉来源或仅看归档时不留下空分支', () => {
