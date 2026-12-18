@@ -47,7 +47,7 @@ jobs:
 
   publish-npm:
     needs: build
-    if: needs.build.outputs.release-filename != ''
+    if: needs.build.outputs.release-filename != '' && vars.SKIP_NPM_PUBLISH != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -66,7 +66,6 @@ jobs:
         env:
           RELEASE_FILENAME: ${{ needs.build.outputs.release-filename }}
           NPM_DIST_TAG: ${{ needs.build.outputs.prerelease == 'true' && 'next' || 'latest' }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   github-release:
     needs: build
