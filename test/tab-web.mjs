@@ -148,4 +148,33 @@ export async function testSessionTabs(browser, page, url, errors) {
   await recent(c).waitFor()
   assert.equal(await tab(c).count(), 0)
   console.log('保存失败时从最近列表移除保留标签，主动关签不回滚通过')
+
+  // 收起项目后关掉最后一签，dsh-tab 默认会请求一个替补草稿，用户没有主动新建。
+  const last = await create('Other')
+  assert.equal(await page.locator('[role=tab][data-session-id]').count(), 1)
+  const project = page.locator('[data-row-key^="workspace:"]').filter({ has: page.getByText('Other', { exact: true }) })
+  await project.click({ button: 'right' })
+  await menu('Archive workspace').click()
+  await gone(project)
+  await tab(last).waitFor()
+  await active(last)
+  const restores = []
+  page.on('request', request => {
+    if (request.method() !== 'POST' || !request.url().endsWith('/api/workspace-groups')) return
+    const { action } = request.postDataJSON()
+    if (action.type === 'archive' && !action.archived) restores.push(action)
+  })
+  await tab(last).click({ button: 'middle' })
+  await gone(tab(last))
+  const draftMain = main().and(page.locator(`:not([data-conversation-session="${last}"])`))
+  await draftMain.waitFor()
+  await option('Archived workspaces only')
+  assert.deepEqual(restores, [])
+  await project.getByRole('img', { name: 'Archived workspace' }).waitFor()
+  await project.hover()
+  await button('New session in Other', project).click()
+  await gone(project)
+  await page.getByText('No archived workspaces yet', { exact: true }).waitFor()
+  assert.equal(restores.length, 1)
+  console.log('归档保留当前标签，关闭最后一签自动打开草稿不恢复工作区')
 }

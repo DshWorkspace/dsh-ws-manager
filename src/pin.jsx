@@ -1,9 +1,9 @@
-import { IconPinFillRegular, IconPinOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconArchiveOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 /** 原生工作区操作区只在悬停时显示。图钉与它同级，置顶后也可直接操作。 */
-export function WorkspacePin({ pinned, label, toggle }) {
+export function WorkspacePin({ pinned, label, toggle, archiveLabel }) {
   const marker = useRef(null)
   const [seat, setSeat] = useState(null)
 
@@ -17,9 +17,14 @@ export function WorkspacePin({ pinned, label, toggle }) {
     actions.after(holder)
     // 沿用同行操作区与按钮的样式，CSS Modules 的类名由实际加载的 DSH 决定。
     const slotClass = row.firstElementChild.classList[0]
-    setSeat({ holder, row, actions, buttonClass: button.className, slotClass })
-    return () => holder.remove()
-  }, [])
+    const archive = archiveLabel && row.ownerDocument.createElement('span')
+    if (archive) {
+      archive.className = slotClass
+      actions.before(archive)
+    }
+    setSeat({ holder, archive, row, actions, buttonClass: button.className, slotClass })
+    return () => { holder.remove(); if (archive) archive.remove() }
+  }, [!!archiveLabel])
 
   useLayoutEffect(() => {
     if (!seat) return
@@ -44,6 +49,7 @@ export function WorkspacePin({ pinned, label, toggle }) {
 
   return <>
     <span hidden ref={marker} />
+    {seat?.archive && archiveLabel && createPortal(<ArchiveMark label={archiveLabel}/>, seat.archive)}
     {seat && createPortal(
       <Tooltip label={label} side="bottom" align="end" delayMs={500} portal>
         <button type="button" className={seat.buttonClass} aria-pressed={pinned} aria-label={label}
@@ -53,4 +59,10 @@ export function WorkspacePin({ pinned, label, toggle }) {
         </button>
       </Tooltip>, seat.holder)}
   </>
+}
+
+export function ArchiveMark({ label }) {
+  return <span role="img" title={label} aria-label={label} style={{ display: 'inline-flex', color: 'var(--dsw-alias-label-tertiary)' }}>
+    <IconArchiveOutlineRegular size={14}/>
+  </span>
 }

@@ -17,6 +17,12 @@ function initial(name) {
   }
 }
 
+function changedMembers(next, previous) {
+  if (next.size !== previous.size) return true
+  for (const id of next) if (!previous.has(id)) return true
+  return false
+}
+
 /** 持久化共享身份，向工作区视图和菜单投影当前页 ID。筛选和折叠不参与迁移。 */
 export function workspacePreferences(ctx, t) {
   const { mode = 'dsh', workspaceCache } = globalThis.__DSH_CODEX_WEB_MODE__ ?? {}
@@ -38,7 +44,7 @@ export function workspacePreferences(ctx, t) {
   })
   const name = preferenceKey(document.baseURI, workspaceCache)
   const saved = createSnapshotStore(initial(name), { persist: { name } })
-  const view = createSnapshotStore({ orderBy: 'updated', pinned: [] })
+  const view = createSnapshotStore({ orderBy: 'updated', pinned: [], archived: new Set(), archivedSessions: new Set() })
   const list = ctx.workspaces.list
   let keys, syncing, recorded
   let stopped = false
@@ -64,7 +70,17 @@ export function workspacePreferences(ctx, t) {
       }
     }
     const active = new Set(pinned)
-    const ids = items.map(row => row.workspaceId).filter(id => originals.get(key(id))?.pinned ?? active.has(key(id)))
+    const ids = []
+    const archived = new Set()
+    const archivedSessions = new Set()
+    for (const row of items) {
+      const identity = key(row.workspaceId)
+      const item = originals.get(identity)
+      if (item?.pinned ?? active.has(identity)) ids.push(row.workspaceId)
+      if (!item?.archived) continue
+      archived.add(row.workspaceId)
+      for (const id of row.sessionIds) archivedSessions.add(id)
+    }
     if (online && !syncing && !stopped) {
       const rows = items.filter(row => !row.preview).map(({ workspaceId }) => {
         const identity = key(workspaceId)
@@ -85,8 +101,9 @@ export function workspacePreferences(ctx, t) {
       }
     }
     const previous = view.getSnapshot()
-    if (orderBy !== previous.orderBy || ids.length !== previous.pinned.length || ids.some((id, i) => id !== previous.pinned[i])) {
-      view.set({ orderBy, pinned: ids })
+    if (orderBy !== previous.orderBy || ids.length !== previous.pinned.length || ids.some((id, i) => id !== previous.pinned[i])
+      || changedMembers(archived, previous.archived) || changedMembers(archivedSessions, previous.archivedSessions)) {
+      view.set({ orderBy, pinned: ids, archived, archivedSessions })
     }
   }
   ctx.effect(() => {
@@ -116,7 +133,7 @@ export function workspacePreferences(ctx, t) {
   return {
     ...view,
     setOrderBy(orderBy) { saved.update(state => { state.orderBy = orderBy }) },
-    groups, sessionKey, locale: ctx.locale, setGroupRows: groupRows.set,
+    groups, sessionKey, locale: ctx.locale, setGroupRows: groupRows.set, sidebarFilter: ctx.workspaces.sidebarFilter,
     viewMenu: createSnapshotStore(false), orderNotice: createSnapshotStore(null),
     original: id => originals.get(key(id)),
     workspaceKeys: () => list.getSnapshot().items.filter(row => !row.preview).map(row => key(row.workspaceId)),

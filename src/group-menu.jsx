@@ -9,14 +9,27 @@ export function GroupIcon() {
 }
 
 const nativeViews = ['workspace', 'workspace-tree', 'flat']
+const workspaceFilters = [
+  ['default', 'activeWorkspaces', 'hide-archived'],
+  ['only', 'archivedWorkspaces', 'only-archived'],
+  ['show', 'allWorkspaces', 'show-archived'],
+]
 
 /** 只在插件内部选择逻辑树。原生菜单仍处理自身三个选项、会话排序和来源筛选。 */
 export function groupMenu(menu, preferences, orderBy, t) {
   const { groups } = preferences
-  const { grouped, tree, online } = groups.getSnapshot()
+  const { grouped, tree, online, workspaceFilter } = groups.getSnapshot()
   const items = menu.items.flatMap(item => item.id === 'flat'
     ? [item, { id: 'groups', label: t('groups'), icon: <GroupIcon/> }] : [item])
   const selectedIds = menu.selectedIds.filter(id => !grouped || !nativeViews.includes(id))
+  const section = items.findIndex(item => item.id === 'archived-filter-separator')
+  items.splice(section < 0 ? items.length : section, 0,
+    { type: 'separator', id: 'workspace-filter-separator' },
+    { type: 'label', id: 'workspace-filter', text: t('workspaceFilter') },
+    ...workspaceFilters.map(([mode, label, native]) => ({
+      id: 'workspaces/' + mode, label: t(label), icon: menu.items.find(item => item.id === native)?.icon,
+    })))
+  selectedIds.push('workspaces/' + workspaceFilter)
   if (grouped) {
     selectedIds.push('groups')
     items.splice(items.findIndex(item => item.id === 'groups') + 1, 0,
@@ -30,7 +43,9 @@ export function groupMenu(menu, preferences, orderBy, t) {
       if (grouped) groups.leave(orderBy)
       return menu.onSelect(id)
     }
-    if (id === 'groups') {
+    if (id.startsWith('workspaces/')) {
+      groups.patch({ workspaceFilter: id.slice('workspaces/'.length), multi: false })
+    } else if (id === 'groups') {
       if (!grouped) groups.enter(orderBy, preferences.workspaceKeys)
     } else if (id === 'projects' || id === 'sessions') {
       void groups.submit({ type: 'smart', id, shown: !tree.nodes.find(item => item.id === id).shown })
@@ -102,6 +117,29 @@ function destinations(groups, ids, copy, t) {
 export function dismissAction(groups, recent, t) {
   return { id: 'dismiss', label: t(recent.id === 'projects' ? 'hideProject' : 'hideSession'),
     run: () => groups.dismiss(recent) }
+}
+
+/** 选区按位置保存，归档只提交唯一的原行。远端删除选中位置后不能静默缩小本次操作。 */
+export function archiveActions(groups, ids, t) {
+  const { tree, online } = groups.getSnapshot()
+  if (!online || !ids.length) return []
+  const byId = new Map(tree.nodes.map(node => [node.id, node]))
+  const keys = new Set()
+  for (const id of ids) {
+    const node = byId.get(id)
+    if (!node?.key) return []
+    keys.add(node.key)
+  }
+  const originals = tree.nodes.filter(node => node.kind === 'workspace' && keys.has(node.key))
+  return [true, false].flatMap(archived => {
+    const ids = originals.filter(node => !!node.archived !== archived).map(node => node.id)
+    if (!ids.length) return []
+    const id = archived ? 'archive' : 'unarchive'
+    return [{ id, label: t(id), icon: { key: 'workspace.' + id },
+      async run() {
+        if (await groups.submit({ type: 'archive', archived, ids }, tree.revision)) groups.patch({ multi: false })
+      } }]
+  })
 }
 
 export function treeActions(groups, id, t, moveIds = [id]) {

@@ -1,6 +1,6 @@
 import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from './group-view.js'
-import { GroupDialog } from './group-menu.jsx'
+import { archiveActions, GroupDialog } from './group-menu.jsx'
 import { GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
 import { recentSessionList, useRecentDrafts } from './recent-drafts.jsx'
 import { useSidebarOrder } from './sidebar-browsing.jsx'
@@ -138,6 +138,8 @@ function SelectionBar({ groups, ids, t }) {
         const { left, bottom } = event.currentTarget.getBoundingClientRect()
         groups.menus.open({ kind: 'workspaceBatch', value: { ids } }, { x: left, y: bottom })
       }}>{t('move')}</button>
+    {archiveActions(groups, ids, t).map(action =>
+      <button key={action.id} type="button" onClick={action.run}>{action.label}</button>)}
     <button type="button" onClick={() => groups.patch({ multi: false })}>{t('cancel')}</button>
   </div>
 }
@@ -170,7 +172,8 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
   const locale = preferences.locale.getSnapshot()
   const { expansion, multi, dialog, reveal } = state
   const { native, browsing, current, marker: sidebarMarker } = useSidebarOrder(props, preferences, state.order)
-  const drafts = useRecentDrafts(sessions, native.list, current, native.rowState.archivedFilter !== 'only'
+  const onlyArchived = native.rowState.archivedFilter === 'only' || state.workspaceFilter === 'only'
+  const drafts = useRecentDrafts(sessions, native.list, current, !onlyArchived
     && state.tree.nodes.some(node => node.id === 'sessions' && node.shown))
   const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, drafts, browsing)
   const container = useRef(null)
@@ -184,7 +187,7 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
   const [, list] = tree.props.children
   const [empty, sections] = list.props.children
   const byId = new Map(sections.map(section => [section.key, section]))
-  const visible = visibleNodes(roots, byId, native.rowState.archivedFilter === 'only')
+  const visible = visibleNodes(roots, byId, onlyArchived)
   const showRecent = visible.some(item => item.id === 'sessions' && item.open)
   const [recentSection, recentReset] = useRecentSection(Tree, native, showRecent ? recent : [], current)
   const { ids, select, hold } = useSelection(groups, multi, visible)

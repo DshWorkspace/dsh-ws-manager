@@ -803,10 +803,22 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     console.log('聚合页最近会话标签选择来源、取消和切换草稿通过')
     const acp = await openMode('acp:sample')
     await row('Child', acp).locator('button[aria-pressed=true]').waitFor()
+    await project.getByRole('treeitem').click({ button: 'right' })
+    await codex.getByRole('menuitem', { name: 'Archive workspace', exact: true }).click()
+    await project.waitFor({ state: 'detached' })
+    for (const owner of [page, aggregate, acp]) await row('Child', owner).first().waitFor({ state: 'detached' })
+    assert.equal(await names.filter({ hasText: 'CodexChild' }).count(), 0)
+    await button('View options', codex).click()
+    await codex.getByRole('menuitem', { name: 'Archived workspaces only' }).click()
+    await project.getByRole('img', { name: 'Archived workspace', exact: true }).waitFor()
+    await project.hover()
+    await button('New session in CodexChild', project).click()
+    await project.waitFor({ state: 'detached' })
+    for (const owner of [page, aggregate, acp]) await row('Child', owner).locator('button[aria-pressed=true]').waitFor()
     await acp.close()
     await codex.close()
     await aggregate.close()
-    console.log('Codex、ACP、聚合和原生页面共享视图、分组与置顶，保留 Agents 菜单')
+    console.log('Codex、ACP、聚合和原生页面共享分组、置顶和归档，保留 Agents 菜单，Codex 新建后恢复')
   }
   if (!codexPath) {
     // 翻译函数的引用在切换语言后仍相同，复用标题时也应更新原生菜单和插件按钮。

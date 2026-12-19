@@ -4,7 +4,8 @@ import { closedRecentSessions } from './group-view.js'
 /** 一个页面只保留一条变更流。当前页视图偏好只在首次连接时从 Host 恢复。 */
 export function sharedGroups(ctx, t, sessionKey) {
   const url = new URL('api/workspace-groups', document.baseURI)
-  const state = createSnapshotStore({ online: false, grouped: false, order: 'updated', expansion: {}, multi: false })
+  const state = createSnapshotStore({ online: false, grouped: false, order: 'updated', expansion: {}, multi: false,
+    workspaceFilter: 'default' })
   const get = state.getSnapshot
   let view = get()
   // 菜单和写入始终读取最新修订。只更新已保存的折叠偏好时，不让列表重复渲染。
@@ -86,10 +87,13 @@ export function sharedGroups(ctx, t, sessionKey) {
   }
 
   // 只在操作发起页联动。来自其他设备或断线重连的快照不能关闭本机标签。
-  let tabs
+  let tabs, closingTabs = false
   ctx.inject(['dshSessionTabs'], scope => scope.effect(() => {
     tabs = scope.dshSessionTabs
     const stop = tabs.onClose(ids => {
+      // dsh-tab 在同一次关签调用中可能同步请求替补草稿。只标记本次调用，不延迟下一次用户操作。
+      closingTabs = true
+      queueMicrotask(() => { closingTabs = false })
       const group = get().tree?.nodes.find(node => node.id === 'sessions')
       if (!group?.shown) return
       const items = closedRecentSessions(group, ids, ctx.sessions.list.getSnapshot().byId,
@@ -129,5 +133,6 @@ export function sharedGroups(ctx, t, sessionKey) {
     if (get().online) void submit({ type: 'view', grouped: false, order })
   }
 
-  return { ...state, getView: () => view, patch, submit, dismiss, expand, connect, enter, leave, menus: ctx.contextMenus }
+  return { ...state, getView: () => view, patch, submit, dismiss, expand, connect, enter, leave, menus: ctx.contextMenus,
+    get closingTabs() { return closingTabs } }
 }

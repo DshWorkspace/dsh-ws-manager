@@ -3,6 +3,7 @@ import test from 'node:test'
 import { changeGroups, groupDomain, InvalidChange } from '../src/groups.js'
 import { closedRecentSessions, collapsedRows, dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from '../src/group-view.js'
 import { runningTimes, sidebarOrder } from '../src/sidebar-order.js'
+import { filterWorkspaces, restoreOnUse } from '../src/workspace-archive.js'
 
 const items = (...keys) => keys.map(key => ({ key, aliases: [], pinned: false }))
 const sync = rows => ({ type: 'sync', rows })
@@ -46,12 +47,92 @@ test('批量归组、嵌套、移动、提升子节点和无效操作的原子�
   assert.deepEqual(groupDomain().global.schema.parse(model.tree), model.tree)
 })
 
+test('归档只修改工作区身份，保留原位和副本，批量写入必须完整成功', () => {
+  const model = setup('a', 'b')
+  const { run, original } = model
+  const ids = ['a', 'b'].map(key => original(key).id)
+  const copy = run({ type: 'copy', id: ids[0], parent: null, title: 'Reference' })
+  run({ type: 'pin', id: copy, pinned: true })
+  const before = model.nodes
+  const archive = { type: 'archive', ids, archived: true }
+  for (const id of [copy, 'projects', 'missing']) {
+    assert.throws(() => run({ ...archive, ids: [...ids, id] }), InvalidChange)
+  }
+  assert.equal(model.nodes, before)
+  run(archive)
+  assert.deepEqual(model.nodes.filter(item => item.archived).map(item => item.id), ids)
+  assert.deepEqual(groupDomain().global.schema.parse(model.tree), model.tree)
+  const archived = model.tree
+  run(archive)
+  assert.equal(model.tree, archived)
+  run({ ...archive, archived: false })
+  assert.deepEqual(model.nodes, before)
+})
+
+test('工作区筛选保留无归属会话、单列表的隐藏位置及两个最近列表的移除记录', () => {
+  const model = setup('a', 'b')
+  const { run, original } = model
+  for (const id of ['projects', 'sessions']) run({ type: 'smart', id, shown: true })
+  run({ type: 'dismiss', id: 'sessions', key: 'source:hidden', activity: 100 })
+  run({ type: 'archive', ids: [original('a').id], archived: true })
+  const ids = ['b1', 'a1', 'loose', 'hidden']
+  const list = { ids, byId: Object.fromEntries(ids.map(id => [id, { updatedAt: 50 }])) }
+  const workspaces = [{ workspaceId: 'a', sessionIds: ['a1', 'hidden'] }, { workspaceId: 'b', sessionIds: ['b1'] }]
+  const props = { workspaces, list, rowState: { archivedSessionIds: [] }, ungroupedSessionIds: ['loose'],
+    animationResetKey: 'workspace/updated/default', revealSessionId: 'a1' }
+  const pref = { archived: new Set(['a']), archivedSessions: new Set(['a1', 'hidden']) }
+  const active = filterWorkspaces(props, pref, 'default')
+  assert.deepEqual(active.list.ids, ['b1', 'loose'])
+  assert.deepEqual(active.workspaces, [workspaces[1]])
+  assert.equal(active.revealSessionId, undefined)
+  const archived = filterWorkspaces(props, pref, 'only')
+  assert.deepEqual(archived.list.ids, ['a1', 'hidden'])
+  assert.deepEqual(archived.ungroupedSessionIds, [])
+  assert.deepEqual(archived.workspaces, [workspaces[0]])
+  let saved
+  const flat = filterWorkspaces({ ...props, sessionIds: ids, setSessionOrder: (_, order) => { saved = order } }, pref, 'default')
+  flat.setSessionOrder('', flat.sessionIds.toReversed())
+  assert.deepEqual(saved, ['loose', 'a1', 'b1', 'hidden'])
+  function groupViewFor(data) {
+    return groupView(data, model, { tree: model.tree, order: 'manual', expansion: {} })
+  }
+  const all = groupViewFor(filterWorkspaces(props, pref, 'show'))
+  assert.deepEqual(all.index.get('projects').children.map(item => item.row.workspaceId), ['b'])
+  assert.deepEqual(all.recent.map(item => item.id), ['b1', 'loose'])
+  run({ type: 'archive', ids: [original('a').id], archived: false })
+  assert.deepEqual(groupViewFor(props).recent.map(item => item.id), ['b1', 'a1', 'loose'])
+})
+
+test('发送失败、草稿准备失败和取消导航不恢复，成功时按提交时的工作区恢复', async () => {
+  const actions = []
+  const disposers = []
+  const ctx = {
+    inject: (_, apply) => apply(ctx), effect: apply => disposers.push(apply()),
+    workspaces: { list: { getSnapshot: () => ({ items: [{ workspaceId: 'a', sessionIds: ['s'] }] }) } },
+    conversation: { async sendSession(session, kind) { session.sessionId = 'changed'; return { kind } } },
+    uiWorkspace: { async openWorkspace(id, prepare, cancelled) { if (!cancelled) prepare?.('draft') } },
+  }
+  const prefs = { original: id => ({ id, archived: true }), groups: { submit: op => actions.push(op) },
+    getSnapshot: () => ({ archivedSessions: new Set(['s']) }) }
+  restoreOnUse(ctx, prefs)
+  await ctx.conversation.sendSession({ sessionId: 's' }, 'error')
+  await ctx.uiWorkspace.openWorkspace('a', undefined, true)
+  await assert.rejects(ctx.uiWorkspace.openWorkspace('a', () => { throw new Error('draft') }))
+  assert.deepEqual(actions, [])
+  await ctx.conversation.sendSession({ sessionId: 's' }, 'success')
+  await ctx.uiWorkspace.openWorkspace('a')
+  for (const dispose of disposers) dispose()
+  await ctx.uiWorkspace.openWorkspace('a')
+  assert.deepEqual(actions, Array(2).fill({ type: 'archive', ids: ['a'], archived: false }))
+})
+
 test('已有整理位置在别名归并时就地转为副本，旧身份再次上报不重复建行', () => {
   const model = setup('alias', 'canonical')
   const { run, original } = model
   const a = original('alias').id
   const b = original('canonical').id
   run({ type: 'pin', id: a, pinned: true })
+  run({ type: 'archive', ids: [a], archived: true })
   run({ type: 'move', ids: [b], parent: null, title: 'DSH' })
   const copy = run({ type: 'copy', id: a, parent: null })
   run({ type: 'smart', id: 'projects', shown: true })
@@ -59,6 +140,7 @@ test('已有整理位置在别名归并时就地转为副本，旧身份再次�
   const merged = sync([{ key: 'canonical', aliases: ['alias'], pinned: false }])
   run(merged)
   assert.equal(original('canonical').id, b)
+  assert.deepEqual(model.nodes.filter(item => item.archived).map(item => item.id), [b])
   assert.deepEqual(model.nodes.filter(item => item.kind === 'copy').map(item => [item.id, item.key, item.pinned]),
     [[a, 'canonical', true], [copy, 'canonical', false]])
   assert.deepEqual(model.nodes.find(item => item.id === 'projects').removed, { canonical: 50 })

@@ -12,7 +12,7 @@ const node = z.object({
   id, parent, created: z.number(), pinned: z.boolean(), expanded: z.boolean().optional(),
   kind: z.enum(['workspace', 'copy', 'group', 'smart']),
   title: title.optional(), key: id.optional(), aliases: z.array(id).optional(),
-  touched: z.boolean().optional(), pinChanged: z.boolean().optional(),
+  touched: z.boolean().optional(), pinChanged: z.boolean().optional(), archived: z.boolean().optional(),
   shown: z.boolean().optional(), since: z.number().optional(), removed: z.record(id, z.number()).optional(),
 })
 const schema = z.object({
@@ -29,6 +29,7 @@ const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('dismiss'), id: smart, ...member }),
   z.object({ type: z.literal('dismissSessions'), items: z.array(z.object(member)).min(1) }),
   z.object({ type: z.literal('pin'), id, pinned: z.boolean() }),
+  z.object({ type: z.literal('archive'), ids: z.array(id).min(1), archived: z.boolean() }),
   z.object({ type: z.literal('create'), parent, title }),
   z.object({ type: z.literal('rename'), id, title }),
   z.object({ type: z.literal('delete'), id }),
@@ -88,6 +89,9 @@ function reconcile(tree, rows, now) {
       if (item.kind === 'copy' && names.has(item.key)) item.key = key
     }
     for (const item of others) {
+      // 工作区身份归并后只在原行记录归档。保留位置的副本仍有自己独立的置顶。
+      if (item.archived) primary.archived = true
+      delete item.archived
       if (item.touched) {
         item.kind = 'copy'
         item.key = key
@@ -174,6 +178,14 @@ export function changeGroups(previous, input, now = Date.now()) {
       }
       break
     }
+    case 'archive':
+      for (const id of op.ids) {
+        const item = lookup(id)
+        requireValid(item.kind === 'workspace')
+        if (op.archived) item.archived = true
+        else delete item.archived
+      }
+      break
     case 'pin': {
       const item = lookup(op.id)
       item.pinned = op.pinned

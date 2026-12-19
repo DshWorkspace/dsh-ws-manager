@@ -1,11 +1,13 @@
 import { Button, IconRefreshOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { cloneElement, createElement, isValidElement, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { ArchiveSearch } from './archive-search.jsx'
 import { groupMenu } from './group-menu.jsx'
 import { GroupStatus, GroupTree } from './group-tree.jsx'
 import { workspaceOrderMenu } from './menu.js'
 import { orderWorkspaces } from './order.js'
-import { WorkspacePin } from './pin.jsx'
+import { ArchiveMark, WorkspacePin } from './pin.jsx'
 import { useSidebarOrder } from './sidebar-browsing.jsx'
+import { filterWorkspaces } from './workspace-archive.js'
 
 /** 在原生工作区浏览器内适配标题、菜单和树，保留外层来源插件的入口。 */
 function adapt(node, replace) {
@@ -16,6 +18,8 @@ function adapt(node, replace) {
     const options = props.native ?? props
     if (options.onOrderPick && options.onGroupPick) return replace(node, 'options')
     if (props.workspaces && props.rowState && props.insertWorkspaceBefore) return replace(node, 'tree')
+    if (props.sessionIds && props.rowState && props.setSessionOrder) return replace(node, 'flat')
+    if (props.remote && props.workspaces && props.onUnarchive) return replace(node, 'search')
     if (props.useWorkspaces && props.useSessions && props.useStore) return replace(node, 'browser')
   }
   const children = adapt(props.children, replace)
@@ -72,6 +76,19 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     return flatViews.get(state)
   }
   const usePreferences = () => useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
+  function useFilteredList(props, filter) {
+    const preference = usePreferences()
+    const native = useMemo(() => {
+      const filtered = filterWorkspaces(props, preference, filter)
+      if (filter !== 'only' || filtered.workspaces?.length !== 0) return filtered
+      return { ...filtered, t: (key, ...args) => key === 'empty.none' ? t('noArchivedWorkspaces') : props.t(key, ...args) }
+    }, [props, preference, filter])
+    const skipped = props.revealSessionId && !native.revealSessionId
+    useLayoutEffect(() => {
+      if (skipped) props.onSessionRevealed(props.revealSessionId)
+    }, [skipped, props.revealSessionId, props.onSessionRevealed])
+    return native
+  }
   const setOrderBy = orderBy => preferences.setOrderBy(orderBy)
 
   // 原生标题宽度至多为工具栏的 45%。临时复用标题位置，保留搜索框和操作按钮的尺寸。
@@ -118,11 +135,24 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
         state.grouped ? order => groups.submit({ type: 'order', order }) : setOrderBy, t)
       return cloneElement(menu, groupMenu({ ...menu.props, ...ordered }, preferences, orderBy, t))
     },
+    search: Search => function WorkspaceSearch(props) {
+      return <ArchiveSearch Search={Search} native={props} preferences={preferences} t={t}/>
+    },
+    flat: Flat => function WorkspaceList(props) {
+      const filter = useSyncExternalStore(groups.subscribe, () => groups.getSnapshot().workspaceFilter)
+      const native = useFilteredList(props, filter)
+      return <Flat {...native} renderSlot={(name, owner, options) => {
+        const slot = props.renderSlot(name, owner, options)
+        if (name !== 'sidebar.session.row.trailing' || !native.archivedSessions?.has(owner.sessionId)) return slot
+        return <><ArchiveMark label={t('archived')}/>{slot}</>
+      }}/>
+    },
     tree: Tree => function WorkspaceTree(props) {
       const state = useGroups()
-      if (!state.grouped) return <OrderedTree Tree={Tree} native={props}/>
+      const native = useFilteredList(props, state.workspaceFilter)
+      if (!state.grouped) return <OrderedTree Tree={Tree} native={native}/>
       if (!state.tree) return <GroupStatus groups={groups} state={state} t={t}/>
-      return <GroupTree Tree={Tree} native={props} preferences={preferences} state={state} t={t} sessions={sessions}/>
+      return <GroupTree Tree={Tree} native={native} preferences={preferences} state={state} t={t} sessions={sessions}/>
     },
   }
 
@@ -150,7 +180,8 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
         const { workspaceId } = options.target.value
         const pinned = pins.has(workspaceId)
         return <>
-          <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')} toggle={() => toggle(workspaceId)} />
+          <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')} toggle={() => toggle(workspaceId)}
+            archiveLabel={preference.archived.has(workspaceId) && t('archived')}/>
           {native}
         </>
       },

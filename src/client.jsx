@@ -1,5 +1,6 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { dismissAction, registerGroupMenus, treeActions } from './group-menu.jsx'
+import { archiveActions, dismissAction, registerGroupMenus, treeActions } from './group-menu.jsx'
+import { restoreOnUse } from './workspace-archive.js'
 import { workspacePreferences } from './preferences.js'
 import { withWorkspaceOrder } from './sidebar.jsx'
 
@@ -7,6 +8,9 @@ const sidebar = 'sidebar.workspaces'
 const locale = 'dsh-ws-manager'
 const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
+    archive: '归档工作区', unarchive: '取消归档工作区', archived: '工作区已归档',
+    workspaceFilter: '筛选工作区', activeWorkspaces: '未归档', archivedWorkspaces: '仅已归档', allWorkspaces: '全部',
+    noArchivedWorkspaces: '暂无已归档的工作区',
     orderUpdates: '有更新', applyOrder: '按最新活动重新排序',
     groups: '按分组', groupOptions: '分组选项', projects: '最近项目', sessions: '最近会话',
     draft: '草稿', attachment: '附件',
@@ -19,6 +23,9 @@ const labels = {
     emptyProjects: '这里会显示之后有新活动的项目', emptySessions: '这里会显示之后有新活动的会话',
   },
   en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace',
+    archive: 'Archive workspace', unarchive: 'Unarchive workspace', archived: 'Archived workspace',
+    workspaceFilter: 'Filter workspaces', activeWorkspaces: 'Active workspaces', archivedWorkspaces: 'Archived workspaces only', allWorkspaces: 'All workspaces',
+    noArchivedWorkspaces: 'No archived workspaces yet',
     orderUpdates: 'Updates', applyOrder: 'Apply latest order',
     groups: 'By group', groupOptions: 'Group options', projects: 'Recent projects', sessions: 'Recent sessions',
     draft: 'Draft', attachment: 'Attachment',
@@ -40,16 +47,19 @@ export function apply(ctx) {
   const t = ctx.locale.bind(locale)
   const preferences = workspacePreferences(ctx, t)
   const { toggle, groups } = preferences
+  restoreOnUse(ctx, preferences)
   registerGroupMenus(ctx, groups, t)
   ctx.effect(() => ctx.contextMenus.register({
     id: 'workspace-order.pin', target: 'workspace', order: 50,
     observe: () => [preferences, groups, ctx.locale],
     resolve({ workspaceId, treeNode, recent, selection }) {
-      if (recent) return [dismissAction(groups, recent, t)]
-      if (treeNode) return treeActions(groups, treeNode, t, selection)
+      const id = treeNode ?? preferences.original(workspaceId)?.id
+      const archive = id ? archiveActions(groups, selection ?? [id], t) : []
+      if (recent) return [dismissAction(groups, recent, t), ...archive]
+      if (treeNode) return [...treeActions(groups, treeNode, t, selection), ...archive]
       const pinned = preferences.getSnapshot().pinned.includes(workspaceId)
       return [{ id: 'pin', label: t(pinned ? 'unpin' : 'pin'), icon: { key: pinned ? 'workspace.unpin' : 'workspace.pin' },
-        run: () => toggle(workspaceId) }]
+        run: () => toggle(workspaceId) }, ...archive]
     },
   }))
   ctx.effect(() => {

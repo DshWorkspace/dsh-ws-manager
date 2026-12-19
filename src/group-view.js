@@ -18,7 +18,7 @@ export function closedRecentSessions(group, ids, byId, archived, sessionKey) {
 }
 
 /** 先把共享位置映射到当前来源，再做同级排序。筛选和折叠不会改变手动顺序或会话归属。 */
-export function groupView({ workspaces, list, rowState }, preferences, state, drafts, browsing) {
+export function groupView({ workspaces, list, rowState, archivedSessions }, preferences, state, drafts, browsing) {
   const { tree, order, expansion } = state
   const running = browsing?.running
   const activity = sessionActivity(list, rowState.archivedSessionIds, running)
@@ -43,15 +43,17 @@ export function groupView({ workspaces, list, rowState }, preferences, state, dr
   for (const node of tree.nodes) {
     const entry = catalog.get(node.key)
     if (node.kind === 'smart') {
-      if (!node.shown || archived) continue
+      if (!node.shown || archived || state.workspaceFilter === 'only') continue
       if (node.id === 'projects') {
         for (const [key, { row, item }] of catalog) {
+          if (item.archived) continue
           const time = latestActivity(row, live, false)
           if (qualifies(node, key, time)) add({ id: 'recent-' + item.id, parent: node.id, kind: 'project', row,
             time: live === activity ? time : latestActivity(row, activity, false), recent: { id: node.id, key, activity: time } })
         }
       } else {
         for (const [id, time] of live) {
+          if (archivedSessions?.has(id)) continue
           const key = preferences.sessionKey(id)
           if (list.byId[id].blank && !drafts.has(id)) continue
           if (qualifies(node, key, time)) recent.push({ id, time: activity.get(id),
@@ -62,7 +64,7 @@ export function groupView({ workspaces, list, rowState }, preferences, state, dr
         if (browsing) recent = browsing.keep('recent', recent, item => item.id)
       }
     } else if (node.kind !== 'group' && !entry) continue
-    add({ ...node, row: entry?.row, time: entry?.time })
+    add({ ...node, archived: entry?.item.archived, row: entry?.row, time: entry?.time })
   }
   // 原行优先，确保原生搜索定位不落到副本。尚待补齐的目录仍须参与原生会话归属核算。
   const projected = []

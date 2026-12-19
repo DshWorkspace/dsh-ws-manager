@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { testGroups } from './group-web.mjs'
+import { testArchive } from './archive-web.mjs'
 import { testSessionTabs } from './tab-web.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -128,6 +129,9 @@ try {
   await button('Continue').click()
   if (process.argv.includes('--tabs')) {
     await testSessionTabs(browser, page, url, errors)
+  } else if (process.argv.includes('--archive')) {
+    holdReplies = true
+    await testArchive(browser, page, url, errors, reply.resolve)
   } else if (process.argv.includes('--stability')) {
     holdReplies = false
     await testStability(url, button)
@@ -323,6 +327,9 @@ async function testNative(workspaceIds, button, checkOrders) {
   await order('Other', 'Parent')
   await pin(other, true).press('Enter')
   await order('Parent', 'Other')
+  // 刷新后鼠标可能仍悬停在移动中的工作区上，原生菜单和新建按钮也会进入 Tab 顺序。
+  await page.mouse.move(900, 600)
+  await settled()
   await other.focus()
   await page.keyboard.press('Tab')
   assert.equal(await pin(other).evaluate(el => el === document.activeElement), true)
@@ -374,6 +381,8 @@ async function testNative(workspaceIds, button, checkOrders) {
   for (const item of [first, second]) {
     await item.hover()
     await pin(item).click()
+    // 置顶要等 Host 确认后才开始行动画，点击完成时可能还没有动画可等待。
+    await pin(item, true).waitFor()
     await settled()
   }
   await order('Other', 'Folder 4', 'Folder 5', 'Parent')
