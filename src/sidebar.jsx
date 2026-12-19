@@ -1,4 +1,4 @@
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconRefreshOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { cloneElement, createElement, isValidElement, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { groupMenu } from './group-menu.jsx'
 import { GroupStatus, GroupTree } from './group-tree.jsx'
@@ -79,8 +79,13 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     const { orderNotice } = preferences
     const notice = useSyncExternalStore(orderNotice.subscribe, orderNotice.getSnapshot)
     if (!notice) return children
-    return <button type="button" style={{ color: 'var(--dsw-alias-state-business-primary)', cursor: 'pointer' }}
-      onClick={notice.apply}>{t('applyOrder')}</button>
+    return <Tooltip label={t('applyOrder')} side="bottom" delayMs={500} portal>
+      <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={14}/>}
+        style={{ paddingInline: 4, verticalAlign: 'middle', outlineOffset: -2, color: 'var(--dsw-alias-state-business-primary)' }}
+        onClick={notice.apply}>
+        <span style={{ color: 'var(--dsw-alias-label-secondary)' }}>{t('orderUpdates')}</span>
+      </Button>
+    </Tooltip>
   }
   function replace(node, kind) {
     const { type, key, props } = node

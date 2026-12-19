@@ -178,9 +178,19 @@ async function testStability(url, button) {
   }
   const away = () => page.mouse.move(950, 520)
   const recent = page.locator('[data-row-key^="session:recent:"]')
-  const pending = button('Updates ↑')
+  const pending = button('Updates')
   const first = name => recent.first().and(page.locator('[aria-description="' + name + '"]')).waitFor()
   const order = () => page.locator('.wo-tree [data-row-key]').evaluateAll(rows => rows.map(row => row.dataset.rowKey))
+  async function checkNotice() {
+    await pending.waitFor()
+    assert.ok(await pending.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      const title = el.parentElement.getBoundingClientRect()
+      const icon = el.querySelector('svg')?.getBoundingClientRect()
+      return icon?.width > 0 && getComputedStyle(el).borderTopWidth === '0px'
+        && box.left >= title.left && box.right <= title.right + 1 && box.height >= 28
+    }), '更新提示应无边框，图标和文字完整显示在标题内，保留工具栏按钮的点击高度')
+  }
   await away()
   await send('Parent', 0)
   await send('Other', 0)
@@ -188,14 +198,14 @@ async function testStability(url, button) {
   await recent.nth(1).hover()
   const before = await order()
   await send('Parent', 1)
-  await pending.waitFor()
-  assert.ok(await pending.evaluate(el => el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 1),
-    '提示应完整显示在工作区标题内')
+  await checkNotice()
   assert.deepEqual(await order(), before)
   await away()
   await recent.first().hover()
   await page.waitForTimeout(360)
   assert.deepEqual(await order(), before, '短暂移出后返回不能重排')
+  await pending.hover()
+  await page.getByText('Apply latest order', { exact: true }).waitFor()
   await pending.click()
   await first('Parent')
   assert.notDeepEqual(await order(), before)
@@ -221,7 +231,7 @@ async function testStability(url, button) {
   const drawer = page.locator('[data-shortcut-modal=sidebar][aria-modal=true]')
   await drawer.waitFor()
   await send('Parent', 2)
-  await pending.waitFor()
+  await checkNotice()
   await first('Other')
   await drawer.locator('[data-sidebar-toggle]').click()
   await open.click()
