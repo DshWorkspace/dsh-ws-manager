@@ -329,6 +329,13 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await option('Recent sessions')
   await text('Projects with new activity will appear here').waitFor()
   await text('Sessions with new activity will appear here').waitFor()
+  // 展开的分区还可能包含会话或空列表提示，按整个分区的边界测量。
+  await settleRows()
+  const gaps = await page.locator('.wo-tree [data-position]').evaluateAll(headings => {
+    const sections = headings.map(el => el.parentElement.getBoundingClientRect())
+    return sections.slice(1).map((rect, i) => rect.top - sections[i].bottom)
+  })
+  assert.deepEqual([...new Set(gaps)], [4], '普通分组、智能组和工作区之间应保留原生 4px 间距')
   console.log('批量移动、副本、独立置顶、智能组首次开启通过')
 
   const project = row('Sibling').getByRole('treeitem')

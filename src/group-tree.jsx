@@ -269,7 +269,9 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
       <GroupHeader item={item} native={native} groups={groups} t={t} toggle={() => expand(id, !open)}/>
     </div>
     if (id === 'sessions') return sessionSection(recentSection, heading, item)
-    return <div key={id} style={{ '--dsh-workspace-indent': depth * 12 + 'px' }}>
+    // DSH 只为相邻的原生分区留间距。仅显示归档会话时，空的最近会话分区会被过滤。
+    const section = recentSection ?? sections[0]
+    return <div key={id} className={section.props.className} style={{ '--dsh-workspace-indent': depth * 12 + 'px' }}>
       {heading}
       {open && !item.children.length && <div className="wo-empty">{t(id === 'projects' ? 'emptyProjects' : 'empty')}</div>}
     </div>
