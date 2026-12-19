@@ -1,9 +1,9 @@
-import { currentRowSessionId } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
-import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from './group-view.js'
 import { GroupDialog } from './group-menu.jsx'
 import { GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
 import { recentSessionList, useRecentDrafts } from './recent-drafts.jsx'
+import { useSidebarOrder } from './sidebar-browsing.jsx'
 import styles from './groups.css'
 
 function useSelection(groups, multi, visible) {
@@ -165,14 +165,14 @@ function useRecentSection(Tree, native, recent, current) {
 }
 
 /** 用位置 ID 隔开原生树中的会话拖动与“显示更多”。发往来源的操作换回真实工作区 ID。 */
-export function GroupTree({ Tree, native, preferences, state, t, sessions }) {
+export function GroupTree({ Tree, native: props, preferences, state, t, sessions }) {
   const { groups } = preferences
   const locale = preferences.locale.getSnapshot()
   const { expansion, multi, dialog, reveal } = state
-  const current = useMemo(() => currentRowSessionId(native.list), [native.list])
+  const { native, browsing, current, marker: sidebarMarker } = useSidebarOrder(props, preferences, state.order)
   const drafts = useRecentDrafts(sessions, native.list, current, native.rowState.archivedFilter !== 'only'
     && state.tree.nodes.some(node => node.id === 'sessions' && node.shown))
-  const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, drafts)
+  const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, drafts, browsing)
   const container = useRef(null)
   const { expand } = groups
   const tree = Tree({
@@ -194,7 +194,7 @@ export function GroupTree({ Tree, native, preferences, state, t, sessions }) {
   // 仅成员和折叠状态变化需要重新发布，跳过状态指示、拖动和多选引起的重绘。
   useLayoutEffect(() => {
     preferences.setGroupRows({ visible, recent })
-  }, [preferences, state.tree, expansion, native.workspaces, native.list, drafts,
+  }, [preferences, state.tree, expansion, props.workspaces, native.list, drafts,
     native.rowState.archivedFilter, native.rowState.archivedSessionIds])
   useLayoutEffect(() => () => preferences.setGroupRows(null), [preferences])
 
@@ -204,7 +204,7 @@ export function GroupTree({ Tree, native, preferences, state, t, sessions }) {
     const next = { ...expansion }
     for (let id = target?.workspaceId; id; id = index.get(id)?.parent) next[id] = true
     if (Object.keys(next).some(id => expansion[id] !== next[id])) groups.patch({ expansion: next })
-  }, [native.revealSessionId, native.workspaces, state.tree])
+  }, [native.revealSessionId, props.workspaces, state.tree])
   useLayoutEffect(() => {
     if (!reveal) return
     container.current.querySelector('[data-position="' + reveal + '"]')?.scrollIntoView({ block: 'nearest' })
@@ -214,14 +214,14 @@ export function GroupTree({ Tree, native, preferences, state, t, sessions }) {
   // 原生分区直接包含标题、会话和展开按钮。只有分区本身有层级，行距由 DSH 控制。
   function sessionSection(section, heading, item) {
     const [, , sessions, overflow] = section.props.children
-    const details = section === recentSection && item.open ? new Map(recent.map(item => [item.id, item.recent])) : null
-    // 原生会话把当前草稿提到最前，最近会话只按活动时间排序。
-    const ordered = details ? sessions.toSorted((a, b) => b.props.node.updatedAt - a.props.node.updatedAt) : sessions
+    const details = section === recentSection && item.open ? new Map(recent.map((item, i) => [item.id, i])) : null
+    // 原生分页会把当前草稿提到最前，分页后还原最近列表已确定的显示顺序。
+    const ordered = details ? sessions.toSorted((a, b) => details.get(a.key) - details.get(b.key)) : sessions
     const labels = details && recentWorkspaceLabels(native.workspaces, ordered.map(element => element.key))
     const children = ordered.map((element, i) => {
       const rowKey = 'session:' + section.key + ':' + element.key
       rowKeys.push(rowKey)
-      return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details?.get(element.key)}
+      return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details && recent[details.get(element.key)].recent}
         draft={details && drafts.get(element.key)} workspace={labels?.[i]} native={native} groups={groups} t={t}/>
     })
     const content = details && !details.size ? <div className="wo-empty">{t('emptySessions')}</div> : children
@@ -281,6 +281,7 @@ export function GroupTree({ Tree, native, preferences, state, t, sessions }) {
   const resetKey = JSON.stringify([list.props.resetKey, recentReset])
 
   return <div className="wo-tree" ref={container}>
+    {sidebarMarker}
     <style>{styles}</style>
     {!state.online && <GroupStatus groups={groups} state={state} t={t}/>}
     {multi && <SelectionBar groups={groups} ids={ids} t={t}/>}

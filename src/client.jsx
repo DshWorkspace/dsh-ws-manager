@@ -7,6 +7,7 @@ const sidebar = 'sidebar.workspaces'
 const locale = 'dsh-ws-manager'
 const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
+    applyOrder: '有更新 ↑',
     groups: '按分组', groupOptions: '分组选项', projects: '最近项目', sessions: '最近会话',
     draft: '草稿', attachment: '附件',
     create: '新建分组…', deleteGroup: '删除分组', rename: '重命名分组', name: '分组名称', cancel: '取消', confirm: '确定',
@@ -18,6 +19,7 @@ const labels = {
     emptyProjects: '这里会显示之后有新活动的项目', emptySessions: '这里会显示之后有新活动的会话',
   },
   en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace',
+    applyOrder: 'Updates ↑',
     groups: 'By group', groupOptions: 'Group options', projects: 'Recent projects', sessions: 'Recent sessions',
     draft: 'Draft', attachment: 'Attachment',
     create: 'New group…', deleteGroup: 'Delete group', rename: 'Rename group', name: 'Group name', cancel: 'Cancel', confirm: 'Confirm',

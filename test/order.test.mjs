@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { orderWorkspaces, preferenceKey, reconcilePins, migratePreferences } from '../src/order.js'
 import { workspaceOrderMenu } from '../src/menu.js'
+import { runningTimes, sidebarOrder } from '../src/sidebar-order.js'
 
 function session(id, updatedAt, fields) {
   return { id, updatedAt, retainedBy: {}, ...fields }
@@ -31,6 +32,34 @@ test('主会话及草稿按最新活动排序，忽略侧会话、子智能体�
   assert.deepEqual(rows[3].sessionIds, ['new', 'fork'])
 })
 
+test('运行时真实更新时间继续前进，项目按本轮起点排序，结束后按最新时间排序', () => {
+  const rows = [row('active', 'a'), row('done', 'b')]
+  const data = list(session('a', 10, { running: true }), session('b', 15))
+  const statuses = new Map()
+  const running = runningTimes(data, statuses)
+  data.byId.a.updatedAt = 25
+  const next = runningTimes(data, statuses, running)
+  assert.deepEqual(ids(orderWorkspaces(rows, data, [], {}, next)), ['done', 'active'])
+  assert.equal(data.byId.a.updatedAt, 25)
+  statuses.set('a', { running: false })
+  assert.deepEqual(ids(orderWorkspaces(rows, data, [], {}, runningTimes(data, statuses, next))), ['active', 'done'])
+})
+
+test('分页外的会话更新时保留前五行，新成员按批追加，顺序一致后取消提示', () => {
+  const initial = ['a', 'b', 'c', 'd', 'e', 'f']
+  const first = sidebarOrder()
+  first.keep('sessions', initial)
+  const second = sidebarOrder(first)
+  const display = second.keep('sessions', ['f', 'g', 'a', 'b', 'c', 'd', 'e'])
+  assert.deepEqual(display.slice(0, 5), initial.slice(0, 5))
+  assert.equal(second.pending, true)
+  const third = sidebarOrder(second)
+  assert.deepEqual(third.keep('sessions', ['h', 'g', 'a', 'b', 'd', 'e', 'f']), ['a', 'b', 'd', 'e', 'f', 'g', 'h'])
+  const last = sidebarOrder(third)
+  last.keep('sessions', ['a', 'b', 'd', 'e', 'f', 'g', 'h'])
+  assert.equal(last.pending, false)
+})
+
 test('仅在没有活动时按工作区创建时间排，忽略改名时间和无效时间', () => {
   const at = ms => new Date(ms).toISOString()
   const rows = [{ ...row('unknown'), createdAt: 'invalid' }, { ...row('old'), createdAt: at(10), updatedAt: at(70) },
@@ -50,11 +79,11 @@ test('切离草稿保留活动，筛掉该来源或归档草稿后只看其余�
   assert.deepEqual(ids(orderWorkspaces(rows, { ...sessions, ids: ['chat', 'other'] }, [], {})), ['other', 'merged'])
 })
 
-test('置顶与普通工作区分别排序，时间相同与手动模式保留来源顺序', () => {
+test('置顶区始终保留来源手动顺序，普通区独立排序', () => {
   const sessions = list(session('a', 20), session('b', 10), session('c', 30), session('d', 20), session('e', 20))
   const rows = ['a', 'b', 'c', 'd', 'e'].map(id => row(id, id))
   const pinned = ['d', 'offline', 'b']
-  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], { pinned })), ['d', 'b', 'c', 'a', 'e'])
+  assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], { pinned })), ['b', 'd', 'c', 'a', 'e'])
   assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], { pinned, orderBy: 'manual' })), ['b', 'd', 'a', 'c', 'e'])
   assert.equal(orderWorkspaces(rows, sessions, [], { orderBy: 'manual' }), rows)
   assert.deepEqual(ids(orderWorkspaces(rows, sessions, [], {})), ['c', 'a', 'd', 'e', 'b'])
@@ -70,15 +99,15 @@ test('聚合目录仅计算筛选后来源的活动，收起、同名、改名�
   assert.deepEqual(ids(orderWorkspaces(renamed, filtered, [], { pinned: ['merged'] })), ['merged', 'other'])
 })
 
-test('新活动只移动所属分区，读取状态变化不改变顺序', () => {
+test('新活动只移动普通工作区，读取状态变化不改变顺序', () => {
   const rows = ['p1', 'p2', 'o1', 'o2'].map(id => row(id, id))
   const sessions = list(session('p1', 2), session('p2', 3), session('o1', 4), session('o2', 5))
   const order = () => ids(orderWorkspaces(rows, sessions, [], { pinned: ['p1', 'p2'] }))
-  assert.deepEqual(order(), ['p2', 'p1', 'o2', 'o1'])
+  assert.deepEqual(order(), ['p1', 'p2', 'o2', 'o1'])
   sessions.byId.o1.retainedBy.mainView = 1
-  assert.deepEqual(order(), ['p2', 'p1', 'o2', 'o1'])
+  assert.deepEqual(order(), ['p1', 'p2', 'o2', 'o1'])
   sessions.byId.o1.updatedAt = 9
-  assert.deepEqual(order(), ['p2', 'p1', 'o1', 'o2'])
+  assert.deepEqual(order(), ['p1', 'p2', 'o1', 'o2'])
   sessions.byId.p1.updatedAt = 8
   assert.deepEqual(order(), ['p1', 'p2', 'o1', 'o2'])
 })

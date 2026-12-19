@@ -1,12 +1,13 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives'
-import { cloneElement, createElement, isValidElement, useMemo, useSyncExternalStore } from 'react'
+import { cloneElement, createElement, isValidElement, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { groupMenu } from './group-menu.jsx'
 import { GroupStatus, GroupTree } from './group-tree.jsx'
 import { workspaceOrderMenu } from './menu.js'
 import { orderWorkspaces } from './order.js'
 import { WorkspacePin } from './pin.jsx'
+import { useSidebarOrder } from './sidebar-browsing.jsx'
 
-/** 仅替换原生浏览器里的菜单、工作区树或仍包在模式入口里的浏览器。 */
+/** 在原生工作区浏览器内适配标题、菜单和树，保留外层来源插件的入口。 */
 function adapt(node, replace) {
   if (Array.isArray(node)) return node.map(item => adapt(item, replace))
   if (!isValidElement(node)) return node
@@ -18,17 +19,19 @@ function adapt(node, replace) {
     if (props.useWorkspaces && props.useSessions && props.useStore) return replace(node, 'browser')
   }
   const children = adapt(props.children, replace)
+  if (props['data-sidebar-workspace-header'] !== undefined && isValidElement(children[0])) {
+    children[0] = replace(children[0], 'title')
+  }
   return children === props.children ? node : cloneElement(node, {}, children)
 }
 
 // 原生 SessionTree 按输入顺序确定重复路径的父级，并以来源的下一行作为拖放锚点。
 // 等它完成分组再移动整个分区，同时让 AnimatedRows 的键顺序与屏幕上的行一致。
-function orderTree(tree, ranks, afterDrop) {
+function orderTree(tree, orderSiblings, afterDrop) {
   const rowKeys = []
-  const rank = section => ranks.get(section.key) ?? Infinity
   const parents = new Map()
   function siblings(sections, parent) {
-    return sections.toSorted((a, b) => rank(a) - rank(b)).map(section => {
+    return orderSiblings(sections, parent).map(section => {
       const [header, nested, sessions, overflow] = section.props.children
       parents.set(section.key, parent)
       rowKeys.push('workspace:' + section.key)
@@ -71,7 +74,17 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
   const usePreferences = () => useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
   const setOrderBy = orderBy => preferences.setOrderBy(orderBy)
 
-  function replace({ type, key, props }, kind) {
+  // 原生标题宽度至多为工具栏的 45%。临时复用标题位置，保留搜索框和操作按钮的尺寸。
+  function WorkspaceTitle({ children }) {
+    const { orderNotice } = preferences
+    const notice = useSyncExternalStore(orderNotice.subscribe, orderNotice.getSnapshot)
+    if (!notice) return children
+    return <button type="button" style={{ color: 'var(--dsw-alias-state-business-primary)', cursor: 'pointer' }}
+      onClick={notice.apply}>{t('applyOrder')}</button>
+  }
+  function replace(node, kind) {
+    const { type, key, props } = node
+    if (kind === 'title') return cloneElement(node, {}, <WorkspaceTitle>{props.children}</WorkspaceTitle>)
     if (!components.has(type)) components.set(type, wrappers[kind](type))
     return createElement(components.get(type), { ...props, key })
   }
@@ -90,6 +103,11 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
       const { orderBy } = usePreferences()
       const state = useGroups()
       const menu = Options(props)
+      useLayoutEffect(() => {
+        if (!menu?.props.open) return
+        preferences.viewMenu.set(true)
+        return () => preferences.viewMenu.set(false)
+      }, [menu?.props.open])
       if (menu?.type !== Menu) return menu
       const ordered = workspaceOrderMenu(menu.props, state.grouped ? state.order : orderBy,
         state.grouped ? order => groups.submit({ type: 'order', order }) : setOrderBy, t)
@@ -103,13 +121,14 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     },
   }
 
-  function OrderedTree({ Tree, native: props }) {
+  function OrderedTree({ Tree, native }) {
     const preference = usePreferences()
-    const { workspaces, list, rowState, renderFactorySlot, insertWorkspaceBefore } = props
+    const { native: props, browsing, marker } = useSidebarOrder(native, preferences, preference.orderBy)
+    const { workspaces, list, rowState, renderFactorySlot, insertWorkspaceBefore } = native
     const ranks = useMemo(() => {
-      const rows = orderWorkspaces(workspaces, list, rowState.archivedSessionIds, preference)
+      const rows = orderWorkspaces(workspaces, list, rowState.archivedSessionIds, preference, browsing.running)
       return rows === workspaces ? null : new Map(rows.map(({ workspaceId }, index) => [workspaceId, index]))
-    }, [workspaces, list, rowState.archivedSessionIds, preference])
+    }, [workspaces, list, rowState.archivedSessionIds, preference, browsing.running])
     const pins = useMemo(() => new Set(preference.pinned), [preference.pinned])
     let saving = false
     const tree = Tree({
@@ -118,7 +137,7 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
         // 只有原生拖动通过同级及权限校验且保存成功时，才转入工作区手动排序。
         saving = true
         const saved = await insertWorkspaceBefore(id, before)
-        if (saved !== false) setOrderBy('manual')
+        if (saved !== false && !pins.has(id)) setOrderBy('manual')
       },
       renderFactorySlot(name, options) {
         const native = renderFactorySlot(name, options)
@@ -131,14 +150,23 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
         </>
       },
     })
-    if (!ranks) return tree
-    return orderTree(tree, ranks, (event, target, parents) => {
+    if (!ranks) return <>{marker}{tree}</>
+    // 路径树只比较同级。子项的时间超过其父级时，屏幕顺序未变就不提示更新。
+    function orderSiblings(sections, parent) {
+      const rank = section => ranks.get(section.key) ?? Infinity
+      const sorted = sections.toSorted((a, b) => rank(a) - rank(b))
+      if (preference.orderBy === 'manual') return sorted
+      const fixed = sorted.filter(section => pins.has(section.key)).length
+      return browsing.keep('workspaces:' + parent, sorted, section => section.key, fixed)
+    }
+    const ordered = orderTree(tree, orderSiblings, (event, target, parents) => {
       // 若用户拖回来源中已有的相邻位置，原生会跳过写入。只在实际同级落点恢复手动显示。
       if (saving || preference.orderBy === 'manual') return
       const id = event.dataTransfer.getData('text/plain')
-      if (!ranks.has(id) || !target || id === target || parents.get(id) !== parents.get(target)) return
+      if (!ranks.has(id) || pins.has(id) || !target || id === target || parents.get(id) !== parents.get(target)) return
       if (!workspaces.find(row => row.workspaceId === target)?.preview) setOrderBy('manual')
     })
+    return <>{marker}{ordered}</>
   }
   return wrappers.browser(Native)
 }

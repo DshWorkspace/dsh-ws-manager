@@ -5,9 +5,12 @@ function qualifies(group, key, time) {
 }
 
 /** 先把共享位置映射到当前来源，再做同级排序。筛选和折叠不会改变手动顺序或会话归属。 */
-export function groupView({ workspaces, list, rowState }, preferences, state, drafts) {
+export function groupView({ workspaces, list, rowState }, preferences, state, drafts, browsing) {
   const { tree, order, expansion } = state
-  const activity = sessionActivity(list, rowState.archivedSessionIds)
+  const running = browsing?.running
+  const activity = sessionActivity(list, rowState.archivedSessionIds, running)
+  // 排序使用本轮起点。加入、移除及重新出现一律依据最新活动。
+  const live = running?.size ? sessionActivity(list, rowState.archivedSessionIds) : activity
   const archived = rowState.archivedFilter === 'only'
   const catalog = new Map()
   for (const row of workspaces) {
@@ -17,7 +20,7 @@ export function groupView({ workspaces, list, rowState }, preferences, state, dr
   const index = new Map()
   const siblings = new Map()
   const accounts = new Map()
-  const recent = []
+  let recent = []
   const add = item => {
     index.set(item.id, item)
     if (!siblings.has(item.parent)) siblings.set(item.parent, [])
@@ -30,17 +33,19 @@ export function groupView({ workspaces, list, rowState }, preferences, state, dr
       if (!node.shown || archived) continue
       if (node.id === 'projects') {
         for (const [key, { row, item }] of catalog) {
-          const time = latestActivity(row, activity, false)
-          if (qualifies(node, key, time)) add({ id: 'recent-' + item.id, parent: node.id,
-            kind: 'project', row, time, recent: { id: node.id, key, activity: time } })
+          const time = latestActivity(row, live, false)
+          if (qualifies(node, key, time)) add({ id: 'recent-' + item.id, parent: node.id, kind: 'project', row,
+            time: live === activity ? time : latestActivity(row, activity, false), recent: { id: node.id, key, activity: time } })
         }
       } else {
-        for (const [id, time] of activity) {
+        for (const [id, time] of live) {
           const key = preferences.sessionKey(id)
           if (list.byId[id].blank && !drafts.has(id)) continue
-          if (qualifies(node, key, time)) recent.push({ id, time, recent: { id: node.id, key, activity: time } })
+          if (qualifies(node, key, time)) recent.push({ id, time: activity.get(id), recent: { id: node.id, key, activity: time } })
         }
         recent.sort((a, b) => b.time - a.time)
+        if (running?.size > 1) recent = groupRunning(recent, running, workspaces)
+        if (browsing) recent = browsing.keep('recent', recent, item => item.id)
       }
     } else if (node.kind !== 'group' && !entry) continue
     add({ ...node, row: entry?.row, time: entry?.time })
@@ -66,21 +71,54 @@ export function groupView({ workspaces, list, rowState }, preferences, state, dr
       item.open = expansion[item.id] ?? !item.row
       rows.push(item)
     }
-    return rows.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)
-      || (order === 'updated' || parent === 'projects' ? b.time - a.time : 0))
+    const updated = order === 'updated' || parent === 'projects'
+    rows.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)
+      || (updated && !a.pinned ? b.time - a.time : 0))
+    if (!updated || !browsing) return rows
+    const fixed = rows.filter(item => item.pinned).length
+    return browsing.keep('group:' + parent, rows, item => item.id, fixed)
   }
   return { roots: arrange(null), index, accounts, projected, recent }
 }
 
-/** 只标注原生分区实际显示的会话。一次扫描批量匹配，和 DSH 的 owningGroupKey 一样取首个所属工作区。 */
-export function recentWorkspaceLabels(workspaces, ids) {
-  if (!ids.length) return []
-  const owners = new Map(ids.map(id => [id, undefined]))
+// 项目归拢与标签使用同一归属。和 DSH 的 owningGroupKey 一样取首个所属工作区。
+function workspaceOwners(workspaces, ids) {
+  const owners = new Map(Array.from(ids, id => [id, undefined]))
   for (const row of workspaces) {
     for (const id of row.sessionIds) {
       if (owners.has(id) && !owners.get(id)) owners.set(id, row)
     }
   }
+  return owners
+}
+
+/** 非运行会话是分界。每段中按工作区第一次出现的顺序归拢，未分组会话各自独立。 */
+function groupRunning(recent, running, workspaces) {
+  const owners = workspaceOwners(workspaces, running.keys())
+  const groups = new Map()
+  const result = []
+  function flush() {
+    for (const items of groups.values()) result.push(...items)
+    groups.clear()
+  }
+  for (const item of recent) {
+    if (!running.has(item.id)) {
+      flush()
+      result.push(item)
+      continue
+    }
+    const key = owners.get(item.id) ?? item.id
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(item)
+  }
+  flush()
+  return result
+}
+
+/** 只标注原生分区实际显示的会话。 */
+export function recentWorkspaceLabels(workspaces, ids) {
+  if (!ids.length) return []
+  const owners = workspaceOwners(workspaces, ids)
   return ids.map((id, i) => {
     const row = owners.get(id)
     if (!row) return

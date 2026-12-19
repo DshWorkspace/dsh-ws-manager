@@ -17,6 +17,7 @@ const dsh = process.env.DSH_BIN ?? 'dsh'
 const pulse = process.env.DSH_PULSE_PLUGIN
 const codex = process.env.DSH_CODEX_PLUGIN
 const reply = Promise.withResolvers()
+let holdReplies = Boolean(pulse)
 const artifact = join(root, 'artifacts', `${pkg.name}-${pkg.version}.tgz`)
 
 async function seed(home) {
@@ -51,7 +52,7 @@ const model = createServer(async (request, response) => {
     }))
     return
   }
-  if (pulse) await reply.promise
+  if (holdReplies) await reply.promise
   response.writeHead(200, { 'content-type': 'text/event-stream' }).end([
     { type: 'message_start', message: { ...message, content: [] } },
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
@@ -119,7 +120,10 @@ try {
     await page.keyboard.press('Escape')
   }
   await button('Continue').click()
-  if (process.argv.includes('--groups')) {
+  if (process.argv.includes('--stability')) {
+    holdReplies = false
+    await testStability(url, button)
+  } else if (process.argv.includes('--groups')) {
     await testGroups(browser, page, url, errors, codex && join(home, 'Parent/Child'), checkOrders)
   } else {
     await testNative(workspaceIds, button, checkOrders)
@@ -136,6 +140,110 @@ try {
   model.closeAllConnections()
   await new Promise(resolve => model.close(resolve))
   await rm(home, { recursive: true, force: true })
+}
+
+/** 在另一页面真正发送消息，浏览页只通过 DSH 的订阅接收更新。 */
+async function testStability(url, button) {
+  const writer = await browser.newPage({ viewport: { width: 1200, height: 840 }, locale: 'en-US' })
+  writer.setDefaultTimeout(10000)
+  writer.on('pageerror', error => errors.push(error.stack ?? error.message))
+  await writer.goto(url)
+  const start = button('Continue', writer)
+  await start.or(writer.locator('[data-row-key^="workspace:"]')).first().waitFor()
+  if (await start.isVisible()) await start.click()
+  const main = writer.locator('[data-slot="main"] [data-conversation-session]:visible')
+  const editor = main.locator('[data-composer-input][contenteditable="true"]:visible')
+  const ids = new Map()
+  async function send(name, turn) {
+    const previous = await main.getAttribute('data-conversation-session')
+    const row = writer.locator('[data-row-key^="workspace:"]').filter({ hasText: name })
+    if (!turn) {
+      await row.hover()
+      await button('New session in ' + name, row).click()
+    } else {
+      if (await row.getAttribute('aria-expanded') === 'false') await row.click()
+      await writer.locator('[data-row-key="session:' + ids.get(name) + '"]').click()
+    }
+    // 首次在默认目录点击新建会复用初始空草稿。
+    if (ids.size) await main.and(writer.locator(':not([data-conversation-session="' + previous + '"])')).waitFor()
+    await editor.pressSequentially(name + turn)
+    await button('Send message', main).click()
+    if (holdReplies) await button('Stop generating', main).waitFor()
+    else await main.getByText('Order verified.', { exact: true }).nth(turn).waitFor()
+    ids.set(name, await main.getAttribute('data-conversation-session'))
+  }
+  for (const name of ['By group', 'Recent sessions']) {
+    await button('View options').click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+  }
+  const away = () => page.mouse.move(950, 520)
+  const recent = page.locator('[data-row-key^="session:recent:"]')
+  const pending = button('Updates ↑')
+  const first = name => recent.first().and(page.locator('[aria-description="' + name + '"]')).waitFor()
+  const order = () => page.locator('.wo-tree [data-row-key]').evaluateAll(rows => rows.map(row => row.dataset.rowKey))
+  await away()
+  await send('Parent', 0)
+  await send('Other', 0)
+  await first('Other')
+  await recent.nth(1).hover()
+  const before = await order()
+  await send('Parent', 1)
+  await pending.waitFor()
+  assert.ok(await pending.evaluate(el => el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 1),
+    '提示应完整显示在工作区标题内')
+  assert.deepEqual(await order(), before)
+  await away()
+  await recent.first().hover()
+  await page.waitForTimeout(360)
+  assert.deepEqual(await order(), before, '短暂移出后返回不能重排')
+  await pending.click()
+  await first('Parent')
+  assert.notDeepEqual(await order(), before)
+  await pending.waitFor({ state: 'detached' })
+
+  await recent.first().click({ button: 'right' })
+  await page.getByRole('menu').waitFor()
+  await away()
+  await send('Other', 1)
+  await pending.waitFor()
+  await first('Parent')
+  await page.keyboard.press('Escape')
+  await page.locator('.wo-group').press('Tab')
+  await page.waitForTimeout(360)
+  await first('Parent')
+  await page.locator('[data-slot="main"] [data-composer-input][contenteditable="true"]:visible').click()
+  await first('Other')
+  await pending.waitFor({ state: 'detached' })
+
+  await page.setViewportSize({ width: 412, height: 844 })
+  const open = page.locator('[data-sidebar-opener]')
+  await open.click()
+  const drawer = page.locator('[data-shortcut-modal=sidebar][aria-modal=true]')
+  await drawer.waitFor()
+  await send('Parent', 2)
+  await pending.waitFor()
+  await first('Other')
+  await drawer.locator('[data-sidebar-toggle]').click()
+  await open.click()
+  await drawer.waitFor()
+  await first('Parent')
+  await pending.waitFor({ state: 'detached' })
+  await drawer.locator('[data-sidebar-toggle]').click()
+  await page.setViewportSize({ width: 1400, height: 960 })
+  await away()
+  // 同时运行三轮，Host 仍正常发布会话元数据，模型回复统一在断言之后发出。
+  holdReplies = true
+  await send('Parent', 0)
+  await send('Other', 0)
+  await send('Parent', 0)
+  await recent.nth(4).waitFor()
+  await pending.waitFor({ state: 'detached' })
+  assert.deepEqual(await recent.evaluateAll(rows => rows.map(row => row.getAttribute('aria-description'))),
+    ['Parent', 'Parent', 'Other', 'Parent', 'Other'])
+  reply.resolve()
+  await main.getByText('Order verified.', { exact: true }).waitFor()
+  await writer.close()
+  console.log('跨页面活动、两层保序、立即刷新、移出恢复、菜单、键盘、抽屉重开与运行中项目归拢通过')
 }
 
 async function testNative(workspaceIds, button, checkOrders) {
@@ -253,6 +361,7 @@ async function testNative(workspaceIds, button, checkOrders) {
   await order('Other', 'Folder 4', 'Folder 5', 'Parent')
   await first.dragTo(second, { sourcePosition: { x: 60, y: 12 }, targetPosition: { x: 56, y: 28 } })
   await order('Other', 'Folder 5', 'Folder 4', 'Parent')
+  await checkOrders(false, false)
   await pin(first, true).click()
   await pin(second, true).click()
   await order('Other', 'Parent', 'Child', 'Sibling', 'Folder 0', 'Folder 1', 'Folder 2', 'Folder 3', 'Folder 5', 'Folder 4')

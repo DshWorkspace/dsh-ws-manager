@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { changeGroups, groupDomain, InvalidChange } from '../src/groups.js'
 import { collapsedRows, dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from '../src/group-view.js'
+import { runningTimes, sidebarOrder } from '../src/sidebar-order.js'
 
 const items = (...keys) => keys.map(key => ({ key, aliases: [], pinned: false }))
 const sync = rows => ({ type: 'sync', rows })
@@ -88,6 +89,27 @@ test('拖进分组、跨组插入和混选拖回根层保留最近更新，落�
   assert.equal(model.tree.order, 'updated')
 })
 
+test('拖动置顶分组和工作区只改变置顶区顺序，普通区继续响应活动', () => {
+  const model = setup('a', 'b', 'c')
+  const { run, original } = model
+  const a = original('a').id
+  const group = run({ type: 'create', parent: null, title: 'Pinned' }, 80)
+  for (const id of [a, group]) run({ type: 'pin', id, pinned: true })
+  run({ type: 'order', order: 'updated' })
+  const byId = { a: { updatedAt: 20 }, b: { updatedAt: 10 }, c: { updatedAt: 30 } }
+  const data = { workspaces: Object.keys(byId).map(workspaceId => ({ workspaceId, sessionIds: [workspaceId] })),
+    list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: [] } }
+  const rows = () => groupView(data, model, { tree: model.tree, order: model.tree.order, expansion: {} })
+    .roots.map(item => item.key ?? item.title)
+  assert.deepEqual(rows(), ['a', 'Pinned', 'c', 'b'])
+  run({ type: 'move', drag: true, ids: [group], parent: null, anchor: a })
+  assert.equal(model.tree.order, 'updated')
+  assert.deepEqual(rows(), ['Pinned', 'a', 'c', 'b'])
+  byId.a.updatedAt = 100
+  byId.b.updatedAt = 110
+  assert.deepEqual(rows(), ['Pinned', 'a', 'b', 'c'])
+})
+
 test('同级拖动仅在顺序实际改变后切到手动，之后跨组移动保持手动', () => {
   const model = setup('a', 'b')
   const { run } = model
@@ -164,6 +186,81 @@ test('智能组起点、关闭后更新、移除与恢复、归档和来源筛�
   check([], [])
   data.rowState.archivedFilter = 'only'
   assert.equal(render().index.has('sessions'), false)
+})
+
+test('浏览期间保持项目和最近会话的位置，追加新成员，移除仍立即生效', () => {
+  const model = setup('a', 'c')
+  model.run({ type: 'smart', id: 'sessions', shown: true }, 1)
+  model.run({ type: 'move', drag: true, ids: ['sessions'], parent: null, anchor: model.original('c').id })
+  const byId = { b: { updatedAt: 10 }, d: { updatedAt: 20 } }
+  const data = { workspaces: [{ workspaceId: 'a', sessionIds: ['b'] }, { workspaceId: 'c', sessionIds: ['d'] }],
+    list: { ids: ['b', 'd'], byId }, rowState: { archivedSessionIds: [] } }
+  const render = previous => {
+    const order = sidebarOrder(previous)
+    const view = groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, new Map(), order)
+    return { order, roots: view.roots.map(item => item.key ?? item.id), recent: view.recent.map(item => item.id) }
+  }
+  const start = render()
+  assert.deepEqual(start.roots, ['sessions', 'c', 'a'])
+  byId.b.updatedAt = 30
+  const held = render(start.order)
+  assert.deepEqual(held.roots, start.roots)
+  assert.deepEqual(held.recent, ['d', 'b'])
+  assert.equal(held.order.pending, true)
+  const refreshed = render()
+  assert.deepEqual(refreshed.roots, ['a', 'sessions', 'c'])
+  assert.deepEqual(refreshed.recent, ['b', 'd'])
+  data.list.ids.push('e')
+  byId.e = { updatedAt: 40 }
+  const added = render(held.order)
+  assert.deepEqual(added.recent, ['d', 'b', 'e'])
+  byId.b.updatedAt = 50
+  model.run({ type: 'dismiss', id: 'sessions', key: 'source:d', activity: 20 }, 55)
+  const removed = render(added.order)
+  assert.deepEqual(removed.recent, ['b', 'e'])
+  assert.equal(removed.order.pending, true)
+  assert.equal(render().order.pending, false)
+})
+
+test('运行中的项目和会话按本轮起点保序，结束后恢复，移除和再次出现使用真实时间', () => {
+  const model = setup('a', 'b')
+  for (const id of ['sessions', 'projects']) model.run({ type: 'smart', id, shown: true }, 1)
+  const group = model.run({ type: 'create', parent: null, title: 'Group' })
+  model.run({ type: 'copy', id: model.original('b').id, parent: group })
+  const byId = { a1: { running: true, updatedAt: 60 }, b: { updatedAt: 50 },
+    a2: { running: true, updatedAt: 40 }, done: { updatedAt: 30 }, a3: { running: true, updatedAt: 20 } }
+  const data = { workspaces: [{ workspaceId: 'a', title: 'App', sessionIds: ['a1', 'a2', 'a3'] },
+    { workspaceId: 'b', title: 'App', sessionIds: ['b'] }],
+    list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: [] } }
+  const statuses = new Map([['b', { running: true }]])
+  let running
+  function render() {
+    running = runningTimes(data.list, statuses, running)
+    const view = groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, new Map(),
+      sidebarOrder(undefined, running))
+    return { ids: view.recent.map(row => row.id), groupTime: view.index.get(group).time,
+      projects: view.index.get('projects').children.map(item => item.recent.key),
+      b: view.recent.find(item => item.id === 'b')?.recent.activity }
+  }
+  const start = render()
+  assert.deepEqual(start.ids, ['a1', 'a2', 'b', 'done', 'a3'])
+  byId.b.updatedAt = 100
+  byId.a2.updatedAt = 90
+  assert.deepEqual(render(), { ...start, b: 100 })
+  assert.deepEqual(start.projects, ['a', 'b'])
+  assert.equal(start.groupTime, 50)
+  model.run({ type: 'dismiss', id: 'sessions', key: 'source:b', activity: 100 }, 101)
+  assert.equal(render().b, undefined)
+  byId.b.updatedAt = 110
+  assert.deepEqual(render(), { ...start, b: 110 })
+  statuses.set('b', { running: false })
+  const end = render()
+  assert.equal(end.groupTime, 110)
+  assert.deepEqual(end.projects, ['b', 'a'])
+  assert.equal(end.ids[0], 'b')
+  statuses.set('b', { running: true })
+  byId.b.updatedAt = 130
+  assert.equal(render().groupTime, 130)
 })
 
 test('最近会话只合并可见的连续工作区，同名目录、未分组和显示更多按当前顺序重新判断', () => {

@@ -223,8 +223,11 @@ export function changeGroups(previous, input, now = Date.now()) {
         const siblings = rows => rows.filter(item => item.parent === destinationId)
         const before = siblings(nodes)
         if (siblings(remaining).every((item, i) => item === before[i])) break
-        tree.order = 'manual'
-        reordered = true
+        // 置顶区始终沿用手动顺序，调整它不切换普通区的排序方式。
+        if (moving.some(item => !item.pinned)) {
+          tree.order = 'manual'
+          reordered = true
+        }
       }
       for (const item of moving) {
         item.parent = destinationId

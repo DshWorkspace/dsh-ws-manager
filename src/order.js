@@ -27,13 +27,13 @@ export function migratePreferences(base, names, read) {
 }
 
 /** 统一主会话的活动口径，保留切离草稿的创建时间。 */
-export function sessionActivity(list, archivedSessionIds) {
+export function sessionActivity(list, archivedSessionIds, running) {
   const activity = new Map()
   const archived = new Set(archivedSessionIds)
   for (const id of list.ids) {
     const session = list.byId[id]
     if (!session || archived.has(id) || session.origin === 'side' || session.origin === 'subagent') continue
-    if (Number.isFinite(session.updatedAt) && session.updatedAt > 0) activity.set(id, session.updatedAt)
+    if (Number.isFinite(session.updatedAt) && session.updatedAt > 0) activity.set(id, running?.get(id) ?? session.updatedAt)
   }
   return activity
 }
@@ -50,17 +50,17 @@ export function workspaceTime(row, activity) {
 }
 
 /** 按工作区活动及置顶给出显示顺序，原生树仍以来源顺序建立父子关系及拖放锚点。 */
-export function orderWorkspaces(rows, list, archivedSessionIds, { orderBy = 'updated', pinned = [] }) {
+export function orderWorkspaces(rows, list, archivedSessionIds, { orderBy = 'updated', pinned = [] }, running) {
   if (orderBy === 'manual' && !pinned.length) return rows
   const pins = new Set(pinned)
   const latest = new Map()
   if (orderBy === 'updated') {
-    const activity = sessionActivity(list, archivedSessionIds)
+    const activity = sessionActivity(list, archivedSessionIds, running)
     for (const row of rows) latest.set(row, workspaceTime(row, activity))
   }
   // 原地排序会改写来源顺序。相同时间和无活动行依靠稳定排序恢复手动顺序。
   return rows.toSorted((a, b) => Number(pins.has(b.workspaceId)) - Number(pins.has(a.workspaceId))
-    || (orderBy === 'updated' ? latest.get(b) - latest.get(a) : 0))
+    || (orderBy === 'updated' && !pins.has(a.workspaceId) ? latest.get(b) - latest.get(a) : 0))
 }
 
 /** 目录核对合并前后的 ID 可以不同。只迁移明确的别名，保留离线和筛选隐藏的置顶。 */
