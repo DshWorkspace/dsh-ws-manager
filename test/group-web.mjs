@@ -449,8 +449,15 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await recentProject.getByRole('treeitem').click()
   const childSession = page.locator('[data-row-key^="session:recent-"]')
   // 同一条会话和草稿分别出现在普通工作区、最近项目和最近会话中。
-  await copy.hover()
-  await button('New session in Child', copy).click()
+  const newInChild = button('New session in Child', workspaceLabel)
+  const plus = () => newInChild.evaluate(el => [getComputedStyle(el).opacity, getComputedStyle(el).pointerEvents])
+  await away()
+  assert.deepEqual(await plus(), ['0', 'none'])
+  await workspaceLabel.hover()
+  assert.deepEqual(await plus(), ['1', 'auto'])
+  await newInChild.click({ button: 'middle' })
+  assert.equal(await recent.count(), 1)
+  await newInChild.click()
   const local = session(original.locator('..'))
   await local.nth(1).waitFor()
   await childSession.nth(1).waitFor()
@@ -463,6 +470,11 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   assert.equal(await local.locator('.wo-workspace-label').count(), 0)
   assert.equal(await childSession.locator('.wo-workspace-label').count(), 0)
   await checkRecentGroup(recentHeading, recent, nativeLayout)
+  await newInChild.focus()
+  assert.deepEqual(await plus(), ['1', 'auto'])
+  await newInChild.press('Enter')
+  await away()
+  assert.equal(await recent.count(), 2)
   const expandedBox = await recentHeading.boundingBox()
   await recentHeading.press('Space')
   await recent.first().waitFor({ state: 'detached' })
@@ -663,7 +675,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     const clear = await chats.evaluateAll(([first, second, third]) => {
       const label = row => row.querySelector('.wo-workspace-label').getBoundingClientRect()
       const title = row => row.children[1].getBoundingClientRect()
-      const icons = [...first.querySelectorAll('button svg')].filter(icon => icon.getClientRects().length)
+      const icons = [...first.querySelectorAll('button svg')].filter(icon => !icon.closest('.wo-workspace-label') && icon.getClientRects().length)
       return icons.length > 0 && icons.every(icon => icon.getBoundingClientRect().bottom <= label(first).top)
         && title(first).bottom <= label(first).top && label(first).bottom <= title(second).top
         && title(second).bottom <= label(second).top && label(second).bottom < label(third).top

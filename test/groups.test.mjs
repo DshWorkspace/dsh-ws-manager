@@ -168,7 +168,10 @@ test('最近会话只合并可见的连续工作区，同名目录、未分组�
   assert.deepEqual(positions('a1', 'a2', 'a3', 'loose', 'a4', 'a5'),
     ['start', 'continuation', 'continuation', undefined, 'start', 'continuation'])
   b.title = 'Other'
-  assert.deepEqual(labels('b1', 'a2'), [{ title: 'Other', position: 'single' }, { title: 'App', position: 'single' }])
+  assert.deepEqual(labels('b1', 'a2'), [
+    { workspaceId: 'b', title: 'Other', position: 'single' },
+    { workspaceId: 'a', title: 'App', position: 'single' },
+  ])
 })
 
 test('嵌套分组活动可穿透折叠，筛掉来源或仅看归档时不留下空分支', () => {

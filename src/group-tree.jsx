@@ -219,7 +219,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
       const rowKey = 'session:' + section.key + ':' + element.key
       rowKeys.push(rowKey)
       return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details?.get(element.key)}
-        workspace={labels?.[i]} groups={groups} t={t}/>
+        workspace={labels?.[i]} native={native} groups={groups} t={t}/>
     })
     const content = details && !details.size ? <div className="wo-empty">{t('emptySessions')}</div> : children
     if (overflow) rowKeys.push(overflow.props['data-row-key'])

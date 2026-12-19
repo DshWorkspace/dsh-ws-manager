@@ -80,6 +80,26 @@
   font-size: 12px;
   line-height: 16px;
 }
+/* 按钮在标签内部靠右。悬停时为它让出文字空间，长名称仍能省略，角标的右边界不移动。 */
+.wo-workspace-label button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: none;
+  opacity: 0;
+}
+.wo-workspace-label button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
 [data-wo-workspace]:not([data-wo-workspace=single])::before {
   content: '';
   position: absolute;
@@ -91,6 +111,11 @@
   pointer-events: none;
 }
 @media (hover: hover) {
+  .wo-workspace-label:has(button) { pointer-events: auto; }
+  .wo-workspace-label:has(button):is(:hover, :focus-within) {
+    padding-inline-end: 17px;
+  }
+  .wo-workspace-label:is(:hover, :focus-within) button { pointer-events: auto; opacity: 1; }
   .wo-group:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
   .wo-group:hover .wo-chevron, .wo-group:hover .wo-actions { display: inline-flex; }
   .wo-group:hover .wo-symbol, .wo-project:hover .wo-copy svg { display: none; }
@@ -98,6 +123,7 @@
   html[data-input-modality=keyboard] :focus-within > .wo-draft-actions { display: inline-flex; }
 }
 @media (hover: none) {
+  .wo-workspace-label button { display: none; }
   .wo-group[aria-expanded=true] .wo-actions { display: inline-flex; }
 }
 @media (prefers-reduced-motion: no-preference) {

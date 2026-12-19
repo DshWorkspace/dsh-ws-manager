@@ -1,4 +1,4 @@
-import { IconCloseOutlineRegular, IconTriangleRightFillRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCloseOutlineRegular, IconPlusOutlineRegular, IconTriangleRightFillRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { cloneElement, memo, useId } from 'react'
 import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
@@ -111,8 +111,21 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, gro
   })
 }, sameHeader)
 
+// 角标和组头都指向真实工作区。沿用原生入口的权限、来源选择和草稿复用规则。
+function WorkspaceLabel({ workspace: { workspaceId, title }, native: { useWorkspaceAccess, startSession, t } }) {
+  const create = useWorkspaceAccess(workspaceId, 'session/create')
+  return <span className="wo-workspace-label">
+    <span aria-hidden="true">{title}</span>
+    {create && <button type="button" aria-label={t('actions.newSession.aria', { name: title })}
+      onAuxClick={event => event.stopPropagation()}
+      onClick={event => { event.stopPropagation(); startSession(workspaceId) }}>
+      <IconPlusOutlineRegular size={12}/>
+    </button>}
+  </span>
+}
+
 /** 原生 SessionNodeItem 负责状态、菜单、快捷操作和权限。动画键单独带位置，不改会话 ID。 */
-export function SessionRow({ element, rowKey, recent, workspace, groups, t }) {
+export function SessionRow({ element, rowKey, recent, workspace, native, groups, t }) {
   const props = element.props
   // 草稿的原生菜单目标为空，仍由同一次 getTriggerProps 绑定移除动作、键盘事件和 opener。
   const action = recent && dismissAction(groups, recent, t)
@@ -137,8 +150,7 @@ export function SessionRow({ element, rowKey, recent, workspace, groups, t }) {
     // 标签跟随原生行动画，连续会话只在首行绘制名称。草稿没有原生操作区。
     attributes.children = <>{anchor.props.children}
       {blank && <span className="wo-draft-actions" data-menu-open={card.props.disabled || undefined}>{dismiss}</span>}
-      {workspace && workspace.position !== 'continuation' &&
-        <span className="wo-workspace-label" aria-hidden="true">{workspace.title}</span>}
+      {workspace && workspace.position !== 'continuation' && <WorkspaceLabel workspace={workspace} native={native}/>}
     </>
   }
   return cloneElement(card, { anchor: cloneElement(anchor, attributes) })
