@@ -101,7 +101,7 @@ function destinations(groups, ids, copy, t) {
 
 export function dismissAction(groups, recent, t) {
   return { id: 'dismiss', label: t(recent.id === 'projects' ? 'hideProject' : 'hideSession'),
-    run: () => groups.submit({ type: 'dismiss', ...recent }) }
+    run: () => groups.dismiss(recent) }
 }
 
 export function treeActions(groups, id, t, moveIds = [id]) {

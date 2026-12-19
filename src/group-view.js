@@ -4,6 +4,19 @@ function qualifies(group, key, time) {
   return time > Math.max(group.since, group.removed[key] ?? 0)
 }
 
+/** 按实际关掉的标签核对主会话，不受当前侧栏的筛选、分页和草稿可见性影响。 */
+export function closedRecentSessions(group, ids, byId, archived, sessionKey) {
+  const activity = sessionActivity({ ids, byId }, archived)
+  const items = []
+  for (const id of ids) {
+    const key = sessionKey(id)
+    const time = activity.get(id)
+    // 按项目关闭可能包含暂缺目录的标签，此时用 Host 确认时间作为移除界限。
+    if (!byId[id] || qualifies(group, key, time)) items.push({ key, activity: time ?? 0 })
+  }
+  return items
+}
+
 /** 先把共享位置映射到当前来源，再做同级排序。筛选和折叠不会改变手动顺序或会话归属。 */
 export function groupView({ workspaces, list, rowState }, preferences, state, drafts, browsing) {
   const { tree, order, expansion } = state
@@ -41,7 +54,8 @@ export function groupView({ workspaces, list, rowState }, preferences, state, dr
         for (const [id, time] of live) {
           const key = preferences.sessionKey(id)
           if (list.byId[id].blank && !drafts.has(id)) continue
-          if (qualifies(node, key, time)) recent.push({ id, time: activity.get(id), recent: { id: node.id, key, activity: time } })
+          if (qualifies(node, key, time)) recent.push({ id, time: activity.get(id),
+            recent: { id: node.id, key, activity: time, sessionId: id } })
         }
         recent.sort((a, b) => b.time - a.time)
         if (running?.size > 1) recent = groupRunning(recent, running, workspaces)

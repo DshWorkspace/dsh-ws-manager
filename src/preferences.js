@@ -19,7 +19,10 @@ function initial(name) {
 
 /** 持久化共享身份，向工作区视图和菜单投影当前页 ID。筛选和折叠不参与迁移。 */
 export function workspacePreferences(ctx, t) {
-  const groups = sharedGroups(ctx, t)
+  const { mode = 'dsh', workspaceCache } = globalThis.__DSH_CODEX_WEB_MODE__ ?? {}
+  // 聚合页和独立 ACP 页已经带来源前缀。独立 Codex 的裸 ID 与聚合页的 codex:ID 等价。
+  const sessionKey = id => mode === 'codex' && !globalThis.__DSH_CODEX_WEB_MODE__?.standalone ? 'codex:' + id : id
+  const groups = sharedGroups(ctx, t, sessionKey)
   // 订阅时立即提供已挂载的分组视图。单独安装时无需收集会话，也不依赖插件加载顺序。
   const groupRows = createSnapshotStore(null)
   ctx.provide('workspaceGroupRows', {
@@ -33,7 +36,6 @@ export function workspacePreferences(ctx, t) {
       return stop
     },
   })
-  const { mode = 'dsh', workspaceCache } = globalThis.__DSH_CODEX_WEB_MODE__ ?? {}
   const name = preferenceKey(document.baseURI, workspaceCache)
   const saved = createSnapshotStore(initial(name), { persist: { name } })
   const view = createSnapshotStore({ orderBy: 'updated', pinned: [] })
@@ -41,8 +43,6 @@ export function workspacePreferences(ctx, t) {
   let keys, syncing, recorded
   let stopped = false
   let originals = new Map()
-  // 聚合页和独立 ACP 页已经带来源前缀。独立 Codex 的裸 ID 与聚合页的 codex:ID 等价。
-  const sessionKey = id => mode === 'codex' && !globalThis.__DSH_CODEX_WEB_MODE__?.standalone ? 'codex:' + id : id
   const key = id => keys?.get(id)?.workspaceId ?? pageKey(mode, id)
   function refresh() {
     const { orderBy, pinned, unpinned } = saved.getSnapshot()

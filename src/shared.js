@@ -1,7 +1,8 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { closedRecentSessions } from './group-view.js'
 
 /** 一个页面只保留一条变更流。当前页视图偏好只在首次连接时从 Host 恢复。 */
-export function sharedGroups(ctx, t) {
+export function sharedGroups(ctx, t, sessionKey) {
   const url = new URL('api/workspace-groups', document.baseURI)
   const state = createSnapshotStore({ online: false, grouped: false, order: 'updated', expansion: {}, multi: false })
   const get = state.getSnapshot
@@ -84,6 +85,26 @@ export function sharedGroups(ctx, t) {
     return queued
   }
 
+  // 只在操作发起页联动。来自其他设备或断线重连的快照不能关闭本机标签。
+  let tabs
+  ctx.inject(['dshSessionTabs'], scope => scope.effect(() => {
+    tabs = scope.dshSessionTabs
+    const stop = tabs.onClose(ids => {
+      const group = get().tree?.nodes.find(node => node.id === 'sessions')
+      if (!group?.shown) return
+      const items = closedRecentSessions(group, ids, ctx.sessions.list.getSnapshot().byId,
+        ctx.workspaces.list.getSnapshot().archivedSessionIds, sessionKey)
+      if (items.length) void submit({ type: 'dismissSessions', items })
+    })
+    return () => { stop(); tabs = undefined }
+  }))
+
+  async function dismiss({ sessionId, ...recent }) {
+    const saved = await submit({ type: 'dismiss', ...recent })
+    if (saved && sessionId) tabs?.close(sessionId)
+    return saved
+  }
+
   // 当前页立即生效。保存沿用串行队列和失败提示，旧回执不得覆盖后续点击或搜索定位。
   function expand(id, expanded, save = true) {
     const { expansion, online } = get()
@@ -108,5 +129,5 @@ export function sharedGroups(ctx, t) {
     if (get().online) void submit({ type: 'view', grouped: false, order })
   }
 
-  return { ...state, getView: () => view, patch, submit, expand, connect, enter, leave, menus: ctx.contextMenus }
+  return { ...state, getView: () => view, patch, submit, dismiss, expand, connect, enter, leave, menus: ctx.contextMenus }
 }

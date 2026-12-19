@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { changeGroups, groupDomain, InvalidChange } from '../src/groups.js'
-import { collapsedRows, dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from '../src/group-view.js'
+import { closedRecentSessions, collapsedRows, dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from '../src/group-view.js'
 import { runningTimes, sidebarOrder } from '../src/sidebar-order.js'
 
 const items = (...keys) => keys.map(key => ({ key, aliases: [], pinned: false }))
@@ -186,6 +186,30 @@ test('智能组起点、关闭后更新、移除与恢复、归档和来源筛�
   check([], [])
   data.rowState.archivedFilter = 'only'
   assert.equal(render().index.has('sessions'), false)
+})
+
+test('关闭一批标签只提交一次，按来源身份和实际活动移除，历史或无关会话不受影响', () => {
+  const model = setup()
+  const { run, sessionKey } = model
+  const sessions = () => model.nodes.find(node => node.id === 'sessions')
+  const byId = { old: { updatedAt: 9 }, chat: { updatedAt: 50 }, draft: { updatedAt: 20, blank: true },
+    archived: { updatedAt: 20 }, side: { updatedAt: 20, origin: 'side' }, sub: { updatedAt: 20, origin: 'subagent' },
+    keep: { updatedAt: 20 }, hidden: { updatedAt: 20 } }
+  const closed = () => closedRecentSessions(sessions(),
+    ['old', 'chat', 'draft', 'missing', 'archived', 'side', 'sub', 'hidden'], byId, ['archived'], sessionKey)
+  const batch = items => ({ type: 'dismissSessions', items })
+  assert.throws(() => run(batch([{ key: 'source:chat', activity: 50 }])), InvalidChange)
+  run({ type: 'smart', id: 'sessions', shown: true })
+  run({ type: 'dismiss', id: 'sessions', key: 'source:hidden', activity: 24 }, 21)
+  const before = model.tree.revision
+  assert.throws(() => run(batch([...closed(), { key: '', activity: 0 }])), InvalidChange)
+  run(batch(closed()), 30)
+  assert.equal(model.tree.revision, before + 1)
+  assert.deepEqual(sessions().removed, { 'source:hidden': 24, 'source:chat': 50, 'source:draft': 30, 'source:missing': 30 })
+  byId.missing = { updatedAt: 29 }
+  assert.deepEqual(closed(), [])
+  byId.chat.updatedAt++
+  assert.deepEqual(closed(), [{ key: 'source:chat', activity: 51 }])
 })
 
 test('浏览期间保持项目和最近会话的位置，追加新成员，移除仍立即生效', () => {

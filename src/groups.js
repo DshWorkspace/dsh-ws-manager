@@ -7,6 +7,7 @@ const order = z.enum(['updated', 'manual'])
 const title = z.string().trim().min(1)
 const placement = { parent, title: title.optional() }
 const smart = z.enum(['projects', 'sessions'])
+const member = { key: id, activity: z.number() }
 const node = z.object({
   id, parent, created: z.number(), pinned: z.boolean(), expanded: z.boolean().optional(),
   kind: z.enum(['workspace', 'copy', 'group', 'smart']),
@@ -25,7 +26,8 @@ const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('order'), order }),
   z.object({ type: z.literal('expand'), id: z.string(), expanded: z.boolean() }),
   z.object({ type: z.literal('smart'), id: smart, shown: z.boolean() }),
-  z.object({ type: z.literal('dismiss'), id: smart, key: id, activity: z.number() }),
+  z.object({ type: z.literal('dismiss'), id: smart, ...member }),
+  z.object({ type: z.literal('dismissSessions'), items: z.array(z.object(member)).min(1) }),
   z.object({ type: z.literal('pin'), id, pinned: z.boolean() }),
   z.object({ type: z.literal('create'), parent, title }),
   z.object({ type: z.literal('rename'), id, title }),
@@ -162,10 +164,14 @@ export function changeGroups(previous, input, now = Date.now()) {
       if (op.shown) item.since ??= now
       break
     }
-    case 'dismiss': {
-      const item = lookup(op.id)
+    case 'dismiss':
+    case 'dismissSessions': {
+      const item = lookup(op.type === 'dismiss' ? op.id : 'sessions')
       requireValid(item.shown)
-      item.removed[op.key] = Math.max(now, op.activity, item.removed[op.key] ?? 0)
+      // 一次批量关闭共用同一修订和 Host 时间，逐项保留已知的最新活动界限。
+      for (const { key, activity } of op.type === 'dismiss' ? [op] : op.items) {
+        item.removed[key] = Math.max(now, activity, item.removed[key] ?? 0)
+      }
       break
     }
     case 'pin': {

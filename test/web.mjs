@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { testGroups } from './group-web.mjs'
+import { testSessionTabs } from './tab-web.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -76,6 +77,11 @@ const errors = []
 try {
   const workspaceIds = await seed(home)
   const plugins = [artifact]
+  if (process.argv.includes('--tabs')) {
+    const tab = resolve(process.env.DSH_TAB_PLUGIN)
+    if (process.argv.includes('--tab-first')) plugins.unshift(tab)
+    else plugins.push(tab)
+  }
   if (pulse) plugins.push(resolve(pulse))
   if (codex) {
     if (process.argv.includes('--codex-first')) plugins.unshift(resolve(codex))
@@ -120,7 +126,9 @@ try {
     await page.keyboard.press('Escape')
   }
   await button('Continue').click()
-  if (process.argv.includes('--stability')) {
+  if (process.argv.includes('--tabs')) {
+    await testSessionTabs(browser, page, url, errors)
+  } else if (process.argv.includes('--stability')) {
     holdReplies = false
     await testStability(url, button)
   } else if (process.argv.includes('--groups')) {
