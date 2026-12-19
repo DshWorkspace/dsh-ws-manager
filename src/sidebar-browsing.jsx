@@ -54,6 +54,15 @@ function watchSidebar(sidebar, menus, options, held, apply) {
   }
 }
 
+/** 同一页看到的是同一轮运行，打开选择器时不要用流式输出时间重新确定起点。 */
+export function useRunningTimes(list, statuses, preferences) {
+  const running = useMemo(() => list && runningTimes(list, statuses, preferences.running), [list, statuses, preferences])
+  useLayoutEffect(() => {
+    if (running) preferences.running = running
+  }, [running, preferences])
+  return running
+}
+
 /** 只改变交给原生分页的 ID 顺序。保留实时摘要、可见性、原生会话置顶和拖动处理。 */
 export function useSidebarOrder(props, preferences, orderBy) {
   const marker = useRef(null)
@@ -73,8 +82,7 @@ export function useSidebarOrder(props, preferences, orderBy) {
 
   const { list, animationResetKey } = props
   const statuses = props.useSessionStatus(state => state)
-  const runs = useRef()
-  const running = useMemo(() => runningTimes(list, statuses, runs.current), [list, statuses])
+  const running = useRunningTimes(list, statuses, preferences)
   const current = useMemo(() => currentRowSessionId(list), [list])
   const blank = list.byId[current]?.blank ? current : undefined
   const previous = last.current
@@ -82,7 +90,6 @@ export function useSidebarOrder(props, preferences, orderBy) {
     && (!blank || blank === previous.blank) && !props.revealSessionId
   const browsing = sidebarOrder(keep ? previous : undefined, running)
   useLayoutEffect(() => {
-    runs.current = running
     last.current = { sections: browsing.sections, pending: browsing.pending, mode: animationResetKey, orderBy, blank }
     const notice = preferences.orderNotice
     if (browsing.pending !== !!notice.getSnapshot()) notice.set(browsing.pending ? { apply } : null)

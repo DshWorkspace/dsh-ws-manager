@@ -3,14 +3,17 @@ import { archiveActions, dismissAction, registerGroupMenus, treeActions } from '
 import { restoreOnUse } from './workspace-archive.js'
 import { workspacePreferences } from './preferences.js'
 import { withWorkspaceOrder } from './sidebar.jsx'
+import { withWorkspacePicker } from './workspace-picker.jsx'
 
 const sidebar = 'sidebar.workspaces'
+const picker = 'conversation.hero.workspace'
 const locale = 'dsh-ws-manager'
 const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
     archive: '归档工作区', unarchive: '取消归档工作区', archived: '工作区已归档',
     workspaceFilter: '筛选工作区', activeWorkspaces: '未归档', archivedWorkspaces: '仅已归档', allWorkspaces: '全部',
     noArchivedWorkspaces: '暂无已归档的工作区',
+    noActiveWorkspaces: '暂无未归档的工作区，可搜索已归档工作区',
     orderUpdates: '有更新', applyOrder: '按最新活动重新排序',
     groups: '按分组', groupOptions: '分组选项', projects: '最近项目', sessions: '最近会话',
     draft: '草稿', attachment: '附件',
@@ -26,6 +29,7 @@ const labels = {
     archive: 'Archive workspace', unarchive: 'Unarchive workspace', archived: 'Archived workspace',
     workspaceFilter: 'Filter workspaces', activeWorkspaces: 'Active workspaces', archivedWorkspaces: 'Archived workspaces only', allWorkspaces: 'All workspaces',
     noArchivedWorkspaces: 'No archived workspaces yet',
+    noActiveWorkspaces: 'No active workspaces. Search to find archived workspaces.',
     orderUpdates: 'Updates', applyOrder: 'Apply latest order',
     groups: 'By group', groupOptions: 'Group options', projects: 'Recent projects', sessions: 'Recent sessions',
     draft: 'Draft', attachment: 'Attachment',
@@ -62,22 +66,28 @@ export function apply(ctx) {
         run: () => toggle(workspaceId) }, ...archive]
     },
   }))
-  ctx.effect(() => {
+  // 两个原生入口独立注册。选择器只读侧栏的视图实例，侧栏收起时也能取得分组方式。
+  const expansion = createSnapshotStore({})
+  const entryOf = name => ctx.slots.entries(name).find(item => item.locale === 'workspace')
+  const groupBy = () => entryOf(sidebar)?.store?.create().getSnapshot().groupBy
+  for (const slot of [sidebar, picker]) ctx.effect(() => {
     const enabled = createSnapshotStore(true)
     let current, restore
     function sync() {
-      const entry = ctx.slots.entries(sidebar).find(item => item.locale === 'workspace')
+      const entry = entryOf(slot)
       if (entry === current) return
       restore?.()
       current = entry
       restore = undefined
       const Native = entry?.component
       if (!Native) return
-      const Ordered = withWorkspaceOrder(Native, preferences, enabled, toggle, t, ctx.sessions)
+      const Ordered = slot === sidebar
+        ? withWorkspaceOrder(Native, preferences, enabled, toggle, t, ctx.sessions)
+        : withWorkspacePicker(Native, preferences, enabled, expansion, groupBy, t)
       entry.component = Ordered
       restore = () => { if (entry.component === Ordered) entry.component = Native }
     }
-    const stop = ctx.slots.subscribe(sidebar, sync)
+    const stop = ctx.slots.subscribe(slot, sync)
     sync()
     return () => {
       stop()

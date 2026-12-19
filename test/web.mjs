@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { checkWorkspaceActions, testGroups } from './group-web.mjs'
 import { testArchive } from './archive-web.mjs'
+import { testPicker } from './picker-web.mjs'
 import { testSessionTabs } from './tab-web.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -24,6 +25,8 @@ const artifact = join(root, 'artifacts', `${pkg.name}-${pkg.version}.tgz`)
 
 async function seed(home) {
   const entries = ['Parent', 'Other', 'Parent/Child', 'Parent/Sibling', ...Array.from({ length: 32 }, (_, i) => 'Folder ' + i), 'Twin', 'Alias', 'Twin/Descendant']
+  if (process.argv.includes('--picker')) entries.push('First/App', 'Second/App')
+  if (process.argv.includes('--single')) entries.length = 1
   const workspaces = {}
   const time = new Date().toISOString()
   for (const name of entries) {
@@ -127,7 +130,9 @@ try {
     await page.keyboard.press('Escape')
   }
   await button('Continue').click()
-  if (process.argv.includes('--tabs')) {
+  if (process.argv.includes('--picker')) {
+    await testPicker(browser, page, url, errors, codex, workspaceIds.length === 1)
+  } else if (process.argv.includes('--tabs')) {
     await testSessionTabs(browser, page, url, errors)
   } else if (process.argv.includes('--archive')) {
     holdReplies = true
@@ -184,6 +189,11 @@ async function testStability(url, button) {
     else await main.getByText('Order verified.', { exact: true }).nth(turn).waitFor()
     ids.set(name, await main.getAttribute('data-conversation-session'))
   }
+  // 两页默认共用 Parent 草稿。浏览页先切到独立目录，发送页首发后选择器仍应可见。
+  const choose = button('Choose workspace')
+  await choose.click()
+  await page.getByRole('menuitem', { name: 'Sibling', exact: true }).click()
+  await choose.filter({ hasText: 'Sibling' }).waitFor()
   for (const name of ['By group', 'Recent sessions']) {
     await button('View options').click()
     await page.getByRole('menuitem', { name, exact: true }).click()
@@ -205,8 +215,19 @@ async function testStability(url, button) {
   }
   await away()
   await send('Parent', 0)
+  const choices = page.getByRole('menuitem')
+  await choose.click()
+  await choices.first().waitFor()
+  const initial = await choices.allTextContents()
+  assert.equal(initial[0], 'Parent')
   await send('Other', 0)
   await first('Other')
+  assert.deepEqual(await choices.allTextContents(), initial, '后台活动不能让选择器内的工作区跳位')
+  await page.keyboard.press('Escape')
+  await choose.click()
+  assert.equal(await choices.first().innerText(), 'Other', '重开选择器应使用最新工作区顺序')
+  await page.keyboard.press('Escape')
+  console.log('工作区选择器打开期间保序、重开更新通过')
   await recent.nth(1).hover()
   const before = await order()
   await send('Parent', 1)

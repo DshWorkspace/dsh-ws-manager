@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { orderWorkspaces, preferenceKey, reconcilePins, migratePreferences } from '../src/order.js'
 import { workspaceOrderMenu } from '../src/menu.js'
 import { runningTimes, sidebarOrder } from '../src/sidebar-order.js'
+import { pickerRows } from '../src/picker-rows.js'
 
 function session(id, updatedAt, fields) {
   return { id, updatedAt, retainedBy: {}, ...fields }
@@ -19,6 +20,52 @@ function list(...sessions) {
 function ids(rows) {
   return rows.map(row => row.workspaceId)
 }
+
+test('选择器按同级活动排序，等价目录的归属由来源顺序决定，隐藏父级后子目录仍可选', () => {
+  const items = ['/a', '/a/', '/a/b', '/a/b/c', '/d'].map((path, i) => ({ ...row(String(i), String(i)), path }))
+  const sessions = list(...[1, 2, 3, 4, 5].map((time, i) => session(String(i), time)))
+  const pref = { archived: new Set(), pinned: ['1'] }
+  function tree(previous) {
+    const order = sidebarOrder(previous)
+    const rows = pickerRows({ items, archivedSessionIds: [] }, sessions, pref, undefined, {}, {}, 'workspace-tree', order)
+    return { sections: order.sections, ids: rows.map(item => [item.row.workspaceId, item.depth]) }
+  }
+  const before = tree()
+  assert.deepEqual(before.ids, [['1', 0], ['4', 0], ['0', 0], ['2', 1], ['3', 2]])
+  sessions.byId['0'].updatedAt = 10
+  assert.deepEqual(tree(before).ids, before.ids)
+  assert.deepEqual(tree().ids, [['1', 0], ['0', 0], ['2', 1], ['3', 2], ['4', 0]])
+  pref.archived = new Set(['0', '1'])
+  assert.deepEqual(tree().ids, [['4', 0], ['2', 0], ['3', 1]])
+})
+
+test('分组选择器裁掉空分支，折叠不漏出原行，副本、最近项目和未同步目录仍可选', () => {
+  const snapshot = { items: [row('a', 'chat'), row('b'), row('pending')], archivedSessionIds: [] }
+  const sessions = list(session('chat', 20))
+  const pref = { archived: new Set(['b']), pinned: [], orderBy: 'manual' }
+  const nodes = [
+    { id: 'outer', parent: null, kind: 'group' },
+    { id: 'inner', parent: 'outer', kind: 'group' },
+    { id: 'hidden', parent: null, kind: 'group' },
+    { id: 'original', parent: 'inner', kind: 'workspace', key: 'a' },
+    { id: 'archived', parent: 'hidden', kind: 'workspace', key: 'b' },
+    { id: 'copy', parent: null, kind: 'copy', key: 'a', pinned: true },
+    ...['projects', 'sessions'].map(id => ({ id, parent: null, kind: 'smart', shown: true, since: 10, removed: {} })),
+  ]
+  const original = key => nodes.find(item => item.kind === 'workspace' && item.key === key)
+  const state = { grouped: true, order: 'manual' }
+  const render = expansion => pickerRows(snapshot, sessions, pref, original, state, expansion, 'flat', sidebarOrder())
+  assert.deepEqual(render({}).map(item => item.row.workspaceId), ['a', 'pending'])
+  state.tree = { nodes }
+  const visible = render({})
+  assert.deepEqual(visible.map(item => [item.rowKey, item.depth]), [
+    ['workspace:copy', 0], ['group:outer', 0], ['group:inner', 1], ['workspace:a', 2],
+    ['group:projects', 0], ['workspace:recent-original', 1], ['workspace:pending', 0],
+  ])
+  assert.deepEqual(render({ inner: false }).map(item => item.row?.workspaceId), ['a', undefined, undefined, undefined, 'a', 'pending'])
+  pref.archived.add('a')
+  assert.deepEqual(render({}).map(item => item.row.workspaceId), ['pending'])
+})
 
 test('主会话及草稿按最新活动排序，忽略侧会话、子智能体和归档', () => {
   const sessions = list(session('old', 10), session('new', 20), session('fork', 40, { parentId: 'old', origin: 'fork' }),

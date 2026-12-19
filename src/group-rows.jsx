@@ -4,6 +4,14 @@ import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
 import { DraftTitle } from './recent-drafts.jsx'
 
+export function CopyMark({ label, className, style }) {
+  return <span className={className} style={style} title={label} aria-label={label} role="img">
+    <svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" fill="var(--dsw-specific-sidebar-fill)" strokeWidth="1.4">
+      <rect x="1" y="1" width="7" height="7" rx="1"/><rect x="4" y="4" width="7" height="7" rx="1"/>
+    </svg>
+  </span>
+}
+
 // 右键、键盘和省略号按钮必须带同一个位置。其余插件仍然收到原生 workspaceId。
 function menus(props, decorate, extra, onDismiss, label) {
   // 两种最近列表都通过 getTriggerProps 绑定到行本身。按下时阻止自动滚动，移出行再松开不移除。

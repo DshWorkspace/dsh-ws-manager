@@ -44,6 +44,7 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
     const entry = catalog.get(node.key)
     if (node.kind === 'smart') {
       if (!node.shown || archived || state.workspaceFilter === 'only') continue
+      if (node.id === 'sessions' && state.workspacesOnly) continue
       if (node.id === 'projects') {
         for (const [key, { row, item }] of catalog) {
           if (item.archived) continue
@@ -66,16 +67,6 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
     } else if (node.kind !== 'group' && !entry) continue
     add({ ...node, archived: entry?.item.archived, row: entry?.row, time: entry?.time })
   }
-  // 原行优先，确保原生搜索定位不落到副本。尚待补齐的目录仍须参与原生会话归属核算。
-  const projected = []
-  for (const row of workspaces) {
-    const id = preferences.original(row.workspaceId)?.id
-    projected.push({ ...row, workspaceId: id ?? 'pending-' + row.workspaceId })
-  }
-  for (const [id, row] of accounts) {
-    if (index.get(id).kind !== 'workspace') projected.push({ ...row, workspaceId: id })
-  }
-
   function arrange(parent) {
     const rows = []
     for (const item of siblings.get(parent) ?? []) {
@@ -94,7 +85,18 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
     const fixed = rows.filter(item => item.pinned).length
     return browsing.keep('group:' + parent, rows, item => item.id, fixed)
   }
-  return { roots: arrange(null), index, accounts, projected, recent }
+  const roots = arrange(null)
+  if (state.workspacesOnly) return { roots, accounts }
+  // 原行优先，确保原生搜索定位不落到副本。尚待补齐的目录仍须参与原生会话归属核算。
+  const projected = []
+  for (const row of workspaces) {
+    const id = preferences.original(row.workspaceId)?.id
+    projected.push({ ...row, workspaceId: id ?? 'pending-' + row.workspaceId })
+  }
+  for (const [id, row] of accounts) {
+    if (index.get(id).kind !== 'workspace') projected.push({ ...row, workspaceId: id })
+  }
+  return { roots, index, accounts, projected, recent }
 }
 
 // 项目归拢与标签使用同一归属。和 DSH 的 owningGroupKey 一样取首个所属工作区。
@@ -145,8 +147,8 @@ export function recentWorkspaceLabels(workspaces, ids) {
   })
 }
 
-/** 空归档分支不显示。原生树负责根据当前筛选判断一个工作区是否有可见归档。 */
-export function visibleNodes(roots, sections, archived) {
+/** 归档视图和工作区选择器都只保留有匹配工作区的分支。 */
+export function visibleNodes(roots, sections, hideEmpty) {
   const result = []
   function visit(items, depth) {
     let any = false
@@ -159,7 +161,7 @@ export function visibleNodes(roots, sections, archived) {
       result.push({ ...item, depth, rowKey })
       if (!item.row) {
         const hasChildren = visit(item.children, depth + 1)
-        if (!hasChildren && archived) { result.pop(); continue }
+        if (!hasChildren && hideEmpty) { result.pop(); continue }
         if (!item.open) result.length = start + 1
       }
       any = true

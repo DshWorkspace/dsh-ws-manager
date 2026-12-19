@@ -1,7 +1,7 @@
 import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from './group-view.js'
 import { archiveActions, GroupDialog } from './group-menu.jsx'
-import { GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
+import { CopyMark, GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
 import { recentSessionList, useRecentDrafts } from './recent-drafts.jsx'
 import { useSidebarOrder } from './sidebar-browsing.jsx'
 
@@ -256,11 +256,7 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
         <div className="wo-project">
           <WorkspaceHeader header={header} item={item} groups={groups} locale={locale}
             selection={selection} t={t}/>
-          {copy && <span className="wo-copy" title={t('copy')} aria-label={t('copy')} role="img">
-            <svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" fill="var(--dsw-specific-sidebar-fill)" strokeWidth="1.4">
-              <rect x="1" y="1" width="7" height="7" rx="1"/><rect x="4" y="4" width="7" height="7" rx="1"/>
-            </svg>
-          </span>}
+          {copy && <CopyMark className="wo-copy" label={t('copy')}/>}
         </div>
       </div>
     return sessionSection(section, heading, item)
