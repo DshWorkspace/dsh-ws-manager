@@ -112,10 +112,11 @@
 }
 @media (hover: hover) {
   .wo-workspace-label:has(button) { pointer-events: auto; }
-  .wo-workspace-label:has(button):is(:hover, :focus-within) {
+  .wo-workspace-label:has(button):is(:hover, :focus-within, :has([aria-expanded=true])) {
     padding-inline-end: 17px;
   }
-  .wo-workspace-label:is(:hover, :focus-within) button { pointer-events: auto; opacity: 1; }
+  .wo-workspace-label:is(:hover, :focus-within) button,
+  .wo-workspace-label button[aria-expanded=true] { pointer-events: auto; opacity: 1; }
   .wo-group:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
   .wo-group:hover .wo-chevron, .wo-group:hover .wo-actions { display: inline-flex; }
   .wo-group:hover .wo-symbol, .wo-project:hover .wo-copy svg { display: none; }

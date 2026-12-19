@@ -288,8 +288,8 @@ test('运行中的项目和会话按本轮起点保序，结束后恢复，移�
 })
 
 test('最近会话只合并可见的连续工作区，同名目录、未分组和显示更多按当前顺序重新判断', () => {
-  const a = { workspaceId: 'a', title: 'App', sessionIds: ['a1', 'a2', 'a3', 'a4', 'a5'] }
-  const b = { workspaceId: 'b', title: 'App', sessionIds: ['b1', 'a2'] }
+  const a = { workspaceId: 'a', path: '/one/App', title: 'App', sessionIds: ['a1', 'a2', 'a3', 'a4', 'a5'] }
+  const b = { workspaceId: 'b', path: '/two/App', title: 'App', sessionIds: ['b1', 'a2'] }
   const labels = (...ids) => recentWorkspaceLabels([a, b], ids)
   const positions = (...ids) => labels(...ids).map(label => label?.position)
   assert.deepEqual(positions('a1', 'a2', 'b1', 'a3'), ['start', 'continuation', 'single', 'single'])
@@ -298,8 +298,8 @@ test('最近会话只合并可见的连续工作区，同名目录、未分组�
     ['start', 'continuation', 'continuation', undefined, 'start', 'continuation'])
   b.title = 'Other'
   assert.deepEqual(labels('b1', 'a2'), [
-    { workspaceId: 'b', title: 'Other', position: 'single' },
-    { workspaceId: 'a', title: 'App', position: 'single' },
+    { workspaceId: 'b', path: '/two/App', title: 'Other', position: 'single' },
+    { workspaceId: 'a', path: '/one/App', title: 'App', position: 'single' },
   ])
 })
 

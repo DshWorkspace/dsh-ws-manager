@@ -139,7 +139,7 @@ export function recentWorkspaceLabels(workspaces, ids) {
     // 使用同一份原生工作区记录判断相邻关系，同名目录仍然分开。
     const position = owners.get(ids[i - 1]) === row ? 'continuation'
       : owners.get(ids[i + 1]) === row ? 'start' : 'single'
-    return { workspaceId: row.workspaceId, title: row.title, position }
+    return { workspaceId: row.workspaceId, path: row.path, title: row.title, position }
   })
 }
 

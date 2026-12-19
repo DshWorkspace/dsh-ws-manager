@@ -5,7 +5,7 @@ import { WorkspacePin } from './pin.jsx'
 import { DraftTitle } from './recent-drafts.jsx'
 
 // 右键、键盘和省略号按钮必须带同一个位置。其余插件仍然收到原生 workspaceId。
-function menus(props, decorate, extra, onDismiss) {
+function menus(props, decorate, extra, onDismiss, label) {
   // 两种最近列表都通过 getTriggerProps 绑定到行本身。按下时阻止自动滚动，移出行再松开不移除。
   const middleClick = onDismiss && {
     onMouseDown(event) {
@@ -21,10 +21,17 @@ function menus(props, decorate, extra, onDismiss) {
   return {
     useContextMenu() {
       const native = props.useContextMenu()
-      return { getTriggerProps: (target, ...args) => ({
-        ...native.getTriggerProps(decorate(target), ...args),
-        ...middleClick,
-      }) }
+      return { getTriggerProps(target, handlers, opener) {
+        const trigger = native.getTriggerProps(decorate(target), handlers, opener)
+        if (!label) return { ...trigger, ...middleClick }
+        // 标签在会话行内。仅新建按钮使用工作区行的点击捕获，让聚合页在 startSession 前选择来源。
+        return { ...trigger, ...middleClick, onClickCapture(event) {
+          if (!event.target.closest('.wo-workspace-label button')) return trigger.onClickCapture?.(event)
+          const { workspaceId, path, title: displayTitle } = label
+          const row = { kind: 'workspace', value: { workspaceId, path, displayTitle } }
+          native.getTriggerProps(row, undefined, opener).onClickCapture?.(event)
+        } }
+      } }
     },
     renderFactorySlot(name, options) {
       if (name !== 'contextMenu.button') return props.renderFactorySlot(name, options)
@@ -133,7 +140,8 @@ export function SessionRow({ element, rowKey, recent, draft, workspace, native, 
   // 草稿的原生菜单目标为空，仍由同一次 getTriggerProps 绑定移除动作、键盘事件和 opener。
   const action = recent && dismissAction(groups, recent, t)
   const dismiss = action && <Dismiss action={action}/>
-  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }), dismiss, action.run) : {}
+  const label = workspace?.position === 'continuation' ? undefined : workspace
+  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }), dismiss, action.run, label) : {}
   if (recent) {
     extra.drag = undefined
     // 原生行内快捷操作和右键菜单分别注册。最近会话仍可归档，不能置顶或拖动。
@@ -153,11 +161,11 @@ export function SessionRow({ element, rowKey, recent, draft, workspace, native, 
     attributes['data-wo-workspace'] = workspace.position
     attributes['aria-description'] = workspace.title
   }
-  if (draft || workspace) {
+  if (draft || label) {
     // 标签跟随原生行动画，连续会话只在首行绘制名称。草稿没有原生操作区。
     attributes.children = <>{anchor.props.children}
       {draft && <span className="wo-draft-actions" data-menu-open={card.props.disabled || undefined}>{dismiss}</span>}
-      {workspace && workspace.position !== 'continuation' && <WorkspaceLabel workspace={workspace} native={native}/>}
+      {label && <WorkspaceLabel workspace={label} native={native}/>}
     </>
   }
   return cloneElement(card, { anchor: cloneElement(anchor, attributes) })
