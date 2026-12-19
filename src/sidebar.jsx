@@ -58,7 +58,7 @@ function orderTree(tree, ranks, afterDrop) {
 }
 
 /** 对来源插件已筛选的最终列表排序。保留组件的原始 props，允许外层继续筛选或扩展菜单。 */
-export function withWorkspaceOrder(Native, preferences, enabled, toggle, t) {
+export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sessions) {
   const { groups } = preferences
   const useGroups = () => useSyncExternalStore(groups.subscribe, groups.getView)
   const components = new WeakMap()
@@ -99,7 +99,7 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t) {
       const state = useGroups()
       if (!state.grouped) return <OrderedTree Tree={Tree} native={props}/>
       if (!state.tree) return <GroupStatus groups={groups} state={state} t={t}/>
-      return <GroupTree Tree={Tree} native={props} preferences={preferences} state={state} t={t}/>
+      return <GroupTree Tree={Tree} native={props} preferences={preferences} state={state} t={t} sessions={sessions}/>
     },
   }
 

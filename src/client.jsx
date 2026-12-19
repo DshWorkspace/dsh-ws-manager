@@ -8,6 +8,7 @@ const locale = 'dsh-ws-manager'
 const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
     groups: '按分组', groupOptions: '分组选项', projects: '最近项目', sessions: '最近会话',
+    draft: '草稿', attachment: '附件',
     create: '新建分组…', deleteGroup: '删除分组', rename: '重命名分组', name: '分组名称', cancel: '取消', confirm: '确定',
     promote: '只删除分组，里面的项目和子分组将移到上一级。', root: '根层', child: '新建子分组…',
     move: '移动到分组', copyTo: '创建副本到', deleteCopy: '删除副本', copy: '副本', pinGroup: '置顶分组', unpinGroup: '取消置顶分组',
@@ -18,6 +19,7 @@ const labels = {
   },
   en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace',
     groups: 'By group', groupOptions: 'Group options', projects: 'Recent projects', sessions: 'Recent sessions',
+    draft: 'Draft', attachment: 'Attachment',
     create: 'New group…', deleteGroup: 'Delete group', rename: 'Rename group', name: 'Group name', cancel: 'Cancel', confirm: 'Confirm',
     promote: 'Delete only this group. Its contents will move up one level.', root: 'Top level', child: 'New subgroup…',
     move: 'Move to group', copyTo: 'Create copy in', deleteCopy: 'Delete copy', copy: 'Copy', pinGroup: 'Pin group', unpinGroup: 'Unpin group',
@@ -28,7 +30,7 @@ const labels = {
   },
 }
 
-export const inject = ['slots', 'locale', 'contextMenus', 'workspaces']
+export const inject = ['slots', 'locale', 'contextMenus', 'workspaces', 'sessions']
 
 /** 为浏览器侧栏及工作区菜单共享同一份偏好，不写入会话置顶或工作区登记表。 */
 export function apply(ctx) {
@@ -59,7 +61,7 @@ export function apply(ctx) {
       restore = undefined
       const Native = entry?.component
       if (!Native) return
-      const Ordered = withWorkspaceOrder(Native, preferences, enabled, toggle, t)
+      const Ordered = withWorkspaceOrder(Native, preferences, enabled, toggle, t, ctx.sessions)
       entry.component = Ordered
       restore = () => { if (entry.component === Ordered) entry.component = Native }
     }

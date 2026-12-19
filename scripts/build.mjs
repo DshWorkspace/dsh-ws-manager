@@ -28,6 +28,6 @@ await build({
   footer: { js: 'return module.exports; } });' },
 })
 
-// 分发包内含 DSH 的会话筛选逻辑。
+// 分发包内含 DSH 的会话筛选与草稿读取逻辑，两者共用同一份许可证。
 const upstream = import.meta.resolve('@deepseek-ai/dsh-client-ui-workspace/package.json')
 await copyFile(new URL('LICENSE', upstream), new URL('../dist/LICENSE-DSH.txt', import.meta.url))

@@ -3,6 +3,7 @@ import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState } f
 import { dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from './group-view.js'
 import { GroupDialog } from './group-menu.jsx'
 import { GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
+import { recentSessionList, useRecentDrafts } from './recent-drafts.jsx'
 import styles from './groups.css'
 
 function useSelection(groups, multi, visible) {
@@ -148,9 +149,9 @@ export function GroupStatus({ groups, state, t }) {
 
 // 只在原生树内投影最近会话的成员顺序，不登记工作区。未分组分区在没有成员时会消失，
 // 固定的分区让空列表、折叠和展开共用同一个标题和间距，布局和动画仍交给整棵树。
-function useRecentSection(Tree, native, recent) {
+function useRecentSection(Tree, native, recent, current) {
   const ids = recent.map(item => item.id)
-  const tree = Tree({ ...native, list: { ...native.list, ids }, workspaces: [{ workspaceId: 'recent', sessionIds: ids }],
+  const tree = Tree({ ...native, list: recentSessionList(native.list, ids, current), workspaces: [{ workspaceId: 'recent', sessionIds: ids }],
     rowState: { ...native.rowState, pinnedSessionIds: [] }, groupExpansion: { recent: true }, nestWorkspaces: false,
     revealSessionId: undefined, setGroupExpanded() {} })
   const list = tree.props.children[1]
@@ -164,12 +165,14 @@ function useRecentSection(Tree, native, recent) {
 }
 
 /** 用位置 ID 隔开原生树中的会话拖动与“显示更多”。发往来源的操作换回真实工作区 ID。 */
-export function GroupTree({ Tree, native, preferences, state, t }) {
+export function GroupTree({ Tree, native, preferences, state, t, sessions }) {
   const { groups } = preferences
   const locale = preferences.locale.getSnapshot()
   const { expansion, multi, dialog, reveal } = state
   const current = useMemo(() => currentRowSessionId(native.list), [native.list])
-  const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, current)
+  const drafts = useRecentDrafts(sessions, native.list, current, native.rowState.archivedFilter !== 'only'
+    && state.tree.nodes.some(node => node.id === 'sessions' && node.shown))
+  const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, drafts)
   const container = useRef(null)
   const { expand } = groups
   const tree = Tree({
@@ -183,7 +186,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
   const byId = new Map(sections.map(section => [section.key, section]))
   const visible = visibleNodes(roots, byId, native.rowState.archivedFilter === 'only')
   const showRecent = visible.some(item => item.id === 'sessions' && item.open)
-  const [recentSection, recentReset] = useRecentSection(Tree, native, showRecent ? recent : [])
+  const [recentSection, recentReset] = useRecentSection(Tree, native, showRecent ? recent : [], current)
   const { ids, select, hold } = useSelection(groups, multi, visible)
   const { marker, handlers } = useTreeDrag(visible, groups, state)
   const rowKeys = []
@@ -191,7 +194,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
   // 仅成员和折叠状态变化需要重新发布，跳过状态指示、拖动和多选引起的重绘。
   useLayoutEffect(() => {
     preferences.setGroupRows({ visible, recent })
-  }, [preferences, state.tree, expansion, native.workspaces, native.list,
+  }, [preferences, state.tree, expansion, native.workspaces, native.list, drafts,
     native.rowState.archivedFilter, native.rowState.archivedSessionIds])
   useLayoutEffect(() => () => preferences.setGroupRows(null), [preferences])
 
@@ -219,7 +222,7 @@ export function GroupTree({ Tree, native, preferences, state, t }) {
       const rowKey = 'session:' + section.key + ':' + element.key
       rowKeys.push(rowKey)
       return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details?.get(element.key)}
-        workspace={labels?.[i]} native={native} groups={groups} t={t}/>
+        draft={details && drafts.get(element.key)} workspace={labels?.[i]} native={native} groups={groups} t={t}/>
     })
     const content = details && !details.size ? <div className="wo-empty">{t('emptySessions')}</div> : children
     if (overflow) rowKeys.push(overflow.props['data-row-key'])

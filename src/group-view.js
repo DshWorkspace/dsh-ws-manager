@@ -5,7 +5,7 @@ function qualifies(group, key, time) {
 }
 
 /** 先把共享位置映射到当前来源，再做同级排序。筛选和折叠不会改变手动顺序或会话归属。 */
-export function groupView({ workspaces, list, rowState }, preferences, state, current) {
+export function groupView({ workspaces, list, rowState }, preferences, state, drafts) {
   const { tree, order, expansion } = state
   const activity = sessionActivity(list, rowState.archivedSessionIds)
   const archived = rowState.archivedFilter === 'only'
@@ -37,7 +37,7 @@ export function groupView({ workspaces, list, rowState }, preferences, state, cu
       } else {
         for (const [id, time] of activity) {
           const key = preferences.sessionKey(id)
-          if (list.byId[id].blank && current !== id) continue
+          if (list.byId[id].blank && !drafts.has(id)) continue
           if (qualifies(node, key, time)) recent.push({ id, time, recent: { id: node.id, key, activity: time } })
         }
         recent.sort((a, b) => b.time - a.time)

@@ -42,6 +42,7 @@
         "react",
         "react-dom",
         "react/jsx-runtime",
+        "zod",
         "@deepseek-ai/dsh-client-store",
         "@deepseek-ai/dsh-client-ui-primitives"
       ]
@@ -56,6 +57,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-ui-conversation": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-text-search": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-values": "0.3.0-rc.2",

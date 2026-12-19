@@ -2,6 +2,7 @@ import { IconCloseOutlineRegular, IconPlusOutlineRegular, IconTriangleRightFillR
 import { cloneElement, memo, useId } from 'react'
 import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
+import { DraftTitle } from './recent-drafts.jsx'
 
 // 右键、键盘和省略号按钮必须带同一个位置。其余插件仍然收到原生 workspaceId。
 function menus(props, decorate, extra, onDismiss) {
@@ -125,7 +126,7 @@ function WorkspaceLabel({ workspace: { workspaceId, title }, native: { useWorksp
 }
 
 /** 原生 SessionNodeItem 负责状态、菜单、快捷操作和权限。动画键单独带位置，不改会话 ID。 */
-export function SessionRow({ element, rowKey, recent, workspace, native, groups, t }) {
+export function SessionRow({ element, rowKey, recent, draft, workspace, native, groups, t }) {
   const props = element.props
   // 草稿的原生菜单目标为空，仍由同一次 getTriggerProps 绑定移除动作、键盘事件和 opener。
   const action = recent && dismissAction(groups, recent, t)
@@ -137,19 +138,23 @@ export function SessionRow({ element, rowKey, recent, workspace, native, groups,
     extra.renderSlot = (name, owner, options) => props.renderSlot(name, owner,
       name === 'sidebar.workspaces.session.row.action' ? { only: 'archive' } : options)
   }
+  if (draft) {
+    extra.node = { ...props.node, blank: true }
+    extra.t = (key, options) => key === 'session.new'
+      ? <DraftTitle input={draft} t={t} empty={props.t(key)}/> : props.t(key, options)
+  }
   const card = element.type({ ...props, ...extra })
   const anchor = card.props.anchor
-  const blank = recent && props.node.blank
   const attributes = { 'data-row-key': rowKey }
   if (recent) Object.assign(attributes, { draggable: false, onDragStart: undefined })
   if (workspace) {
     attributes['data-wo-workspace'] = workspace.position
     attributes['aria-description'] = workspace.title
   }
-  if (blank || workspace) {
+  if (draft || workspace) {
     // 标签跟随原生行动画，连续会话只在首行绘制名称。草稿没有原生操作区。
     attributes.children = <>{anchor.props.children}
-      {blank && <span className="wo-draft-actions" data-menu-open={card.props.disabled || undefined}>{dismiss}</span>}
+      {draft && <span className="wo-draft-actions" data-menu-open={card.props.disabled || undefined}>{dismiss}</span>}
       {workspace && workspace.position !== 'continuation' && <WorkspaceLabel workspace={workspace} native={native}/>}
     </>
   }

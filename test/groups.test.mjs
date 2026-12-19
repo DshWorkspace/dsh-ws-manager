@@ -131,7 +131,8 @@ test('智能组起点、关闭后更新、移除与恢复、归档和来源筛�
   const data = { workspaces: [{ workspaceId: 'w', createdAt: new Date(200).toISOString(), sessionIds: ['chat', 'side', 'draft', 'archive'] },
     { workspaceId: 'other', sessionIds: [], lastSessionActivityAt: 100 }],
     list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: ['archive'] } }
-  const render = () => groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, 'draft')
+  const drafts = new Set(['draft'])
+  const render = () => groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, drafts)
   function check(projects, sessions) {
     const view = render()
     assert.deepEqual(view.index.get('projects')?.children.map(child => child.row.workspaceId) ?? [], projects)
@@ -151,6 +152,13 @@ test('智能组起点、关闭后更新、移除与恢复、归档和来源筛�
   run({ type: 'smart', id: 'projects', shown: false })
   byId.draft.updatedAt = 30
   run({ type: 'smart', id: 'projects', shown: true }, 40)
+  check(['w'], ['draft', 'chat', 'loose'])
+  drafts.clear()
+  check(['w'], ['chat', 'loose'])
+  drafts.add('draft')
+  run({ type: 'dismiss', id: 'sessions', key: 'source:draft', activity: 30 }, 45)
+  check(['w'], ['chat', 'loose'])
+  byId.draft = { updatedAt: 50 }
   check(['w'], ['draft', 'chat', 'loose'])
   data.list.ids = ['side', 'archive']
   check([], [])
