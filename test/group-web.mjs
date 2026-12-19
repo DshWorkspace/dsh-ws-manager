@@ -13,6 +13,7 @@ async function headerLayout(row) {
     return {
       height: rect.height, background: style.backgroundColor, inset: style.borderInlineEndWidth,
       title: [box.left - rect.left, rect.right - box.right, box.height, getComputedStyle(title).fontWeight],
+      sharedActions: buttons.every(button => buttons.at(-1).parentElement.contains(button)),
       buttons: buttons.map(button => {
         const { x, y, width, height } = button.getBoundingClientRect()
         return [rect.right - x - width / 2, y + height / 2 - rect.top, width, height,
@@ -20,6 +21,18 @@ async function headerLayout(row) {
       }),
     }
   })
+}
+
+/** 以原生省略号和新建按钮的间距为准，图钉也应留出相同的点击空隙。 */
+export async function checkWorkspaceActions(row) {
+  const layout = await headerLayout(row)
+  const [more, create, pin] = layout.buttons
+  assert.equal(layout.buttons.length, 3)
+  assert.ok(layout.sharedActions, '图钉应与省略号和新建按钮共用操作区')
+  assert.equal(pin[5], true, '图钉在操作区末尾')
+  assert.equal(create[0] - pin[0], more[0] - create[0], '省略号、新建、图钉应等距')
+  assert.ok(create[0] - pin[0] > (create[2] + pin[2]) / 2, '新建和图钉的点击区域应分开')
+  return layout
 }
 
 // 比较会话相对各自标题的偏移，分区本身可处于不同层级。
@@ -325,11 +338,17 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   const pinned = await headerLayout(copy.getByRole('treeitem'))
   assert.equal(pinned.buttons.length, 1)
   await project.hover()
-  const hover = await headerLayout(project)
+  const hover = await checkWorkspaceActions(project)
   // 分组没有新建会话，「…」占用工作区「＋」的位置，图钉始终在最右侧。
   const [more, create, pin] = hover.buttons
   assert.deepEqual(pin, pinned.buttons[0])
-  assert.ok(more[0] > create[0] && create[0] > pin[0])
+  await copy.hover()
+  assert.deepEqual((await checkWorkspaceActions(copy.getByRole('treeitem'))).buttons, hover.buttons)
+  await project.click({ button: 'right' })
+  await menu('Pin workspace').waitFor()
+  await away()
+  assert.deepEqual((await headerLayout(project)).buttons, hover.buttons)
+  await page.keyboard.press('Escape')
   const expected = [create, pin]
   for (const heading of [development, group('Recent projects')]) {
     await away()
@@ -337,6 +356,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     await heading.hover()
     await heading.locator('[data-icon="dsw-icon-triangle-right-fill-regular"]').waitFor()
     const hovered = await headerLayout(heading)
+    assert.ok(hovered.sharedActions, '分组图钉应与省略号共用操作区')
     assert.deepEqual(hovered.buttons, expected)
     await button('Pin group', heading).click()
     await button('Unpin group', heading).waitFor()
@@ -356,7 +376,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     await page.keyboard.press('Tab')
     assert.ok(await button('Unpin group', heading).evaluate(el => el === document.activeElement))
     await page.keyboard.press('Space')
-    await button('Pin group', heading).waitFor()
+    assert.ok(await button('Pin group', heading).evaluate(el => el === document.activeElement), '取消置顶重排后应保留键盘焦点')
     await heading.click()
     await away()
     assert.deepEqual(await headerLayout(heading), idle)
@@ -384,6 +404,12 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   assert.deepEqual((await headerLayout(touchGroup)).buttons, expected)
   const otherBadge = other.getByRole('img', { name: 'Copy' })
   const otherCopy = row('Child', other).filter({ has: otherBadge })
+  const touchCopy = otherCopy.getByRole('treeitem')
+  assert.deepEqual((await headerLayout(touchCopy)).buttons, pinned.buttons)
+  await touchCopy.tap()
+  assert.deepEqual((await checkWorkspaceActions(touchCopy)).buttons, hover.buttons)
+  await touchCopy.tap()
+  assert.deepEqual((await headerLayout(touchCopy)).buttons, pinned.buttons)
   await checkTouchSelection(other, row('Child', other).filter({ hasNot: otherBadge }), otherCopy)
   await copy.hover()
   await button('New session in Child', copy).click()

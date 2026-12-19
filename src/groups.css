@@ -28,20 +28,36 @@
   cursor: pointer;
   font-size: 14px;
 }
-/* WorkspacePin 与原生行共用布局约定。常驻图钉用首列图标槽，临时图钉跟随操作区。 */
+/* 分组标题沿用 DSH 的 16px 图标槽和操作区间距。工作区行使用原生操作区。 */
 .wo-slot, .wo-actions {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 16px;
   height: 20px;
   color: var(--dsw-alias-label-tertiary);
 }
+.wo-slot { width: 16px; }
+.wo-actions { gap: 12px; }
 .wo-actions, .wo-chevron { display: none; }
 .wo-chevron { color: var(--dsw-alias-label-caption); }
 .wo-group[aria-expanded=true] .wo-chevron svg { transform: rotate(90deg); }
 .wo-group[data-menu-open] .wo-actions { display: inline-flex; }
+/* 原生操作区收起时，置顶或键盘聚焦的行只留图钉。菜单打开时保留整排按钮。 */
+[role=treeitem] > :has(> button[data-wo-pin]:is([aria-pressed=true], [data-wo-pin=focused])),
+html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-wo-pin]) {
+  display: inline-flex;
+}
+@media (hover: hover) {
+  [role=treeitem]:not(:hover) > :has(> [data-wo-pin]):not(:has(button[aria-expanded=true])) button:not([data-wo-pin]) {
+    display: none;
+  }
+}
+@media (hover: none) {
+  [role=treeitem][aria-expanded=false] > :has(> [data-wo-pin]):not(:has(button[aria-expanded=true])) button:not([data-wo-pin]) {
+    display: none;
+  }
+}
 .wo-title { flex: 1; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wo-draft-actions { display: inline-flex; align-items: center; flex: none; }
 /* 保留原生行距，避免组头的外边距与相邻行合并。 */

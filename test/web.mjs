@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { testGroups } from './group-web.mjs'
+import { checkWorkspaceActions, testGroups } from './group-web.mjs'
 import { testArchive } from './archive-web.mjs'
 import { testSessionTabs } from './tab-web.mjs'
 import { execFile, spawn } from 'node:child_process'
@@ -315,12 +315,14 @@ async function testNative(workspaceIds, button, checkOrders) {
   assert.equal(await pin(other).isVisible(), false)
   await other.hover()
   const unpinnedRight = await checkPin(other, false)
+  await checkWorkspaceActions(other)
   await pin(other).click()
   await page.mouse.move(900, 600)
   await order('Other', 'Parent', 'Child')
   const pinnedRight = await checkPin(other, true)
   await other.hover()
   assert.equal(await checkPin(other, true), pinnedRight, '悬停时常驻图钉不应横移')
+  await checkWorkspaceActions(other)
   assert.equal(unpinnedRight, pinnedRight, '空心与实心图钉应处于同一位置')
   assert.equal(await other.getAttribute('aria-expanded'), 'false')
   await page.reload()

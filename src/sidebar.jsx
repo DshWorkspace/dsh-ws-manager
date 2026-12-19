@@ -3,6 +3,7 @@ import { cloneElement, createElement, isValidElement, useLayoutEffect, useMemo, 
 import { ArchiveSearch } from './archive-search.jsx'
 import { groupMenu } from './group-menu.jsx'
 import { GroupStatus, GroupTree } from './group-tree.jsx'
+import styles from './groups.css'
 import { workspaceOrderMenu } from './menu.js'
 import { orderWorkspaces } from './order.js'
 import { ArchiveMark, WorkspacePin } from './pin.jsx'
@@ -150,9 +151,13 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     tree: Tree => function WorkspaceTree(props) {
       const state = useGroups()
       const native = useFilteredList(props, state.workspaceFilter)
-      if (!state.grouped) return <OrderedTree Tree={Tree} native={native}/>
-      if (!state.tree) return <GroupStatus groups={groups} state={state} t={t}/>
-      return <GroupTree Tree={Tree} native={native} preferences={preferences} state={state} t={t} sessions={sessions}/>
+      if (state.grouped && !state.tree) return <GroupStatus groups={groups} state={state} t={t}/>
+      return <>
+        <style>{styles}</style>
+        {state.grouped
+          ? <GroupTree Tree={Tree} native={native} preferences={preferences} state={state} t={t} sessions={sessions}/>
+          : <OrderedTree Tree={Tree} native={native}/>}
+      </>
     },
   }
 

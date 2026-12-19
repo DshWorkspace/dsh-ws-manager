@@ -4,7 +4,6 @@ import { archiveActions, GroupDialog } from './group-menu.jsx'
 import { GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
 import { recentSessionList, useRecentDrafts } from './recent-drafts.jsx'
 import { useSidebarOrder } from './sidebar-browsing.jsx'
-import styles from './groups.css'
 
 function useSelection(groups, multi, visible) {
   const [selection, setSelection] = useState([])
@@ -285,7 +284,6 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
 
   return <div className="wo-tree" ref={container}>
     {sidebarMarker}
-    <style>{styles}</style>
     {!state.online && <GroupStatus groups={groups} state={state} t={t}/>}
     {multi && <SelectionBar groups={groups} ids={ids} t={t}/>}
     {cloneElement(tree, {}, cloneElement(list, { rowKeys, resetKey }, rows.length ? rows : empty))}
