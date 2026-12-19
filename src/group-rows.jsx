@@ -81,7 +81,8 @@ function sameHeader(before, after) {
   if (header.type !== next.type || before.locale !== after.locale || before.t !== after.t
     || before.groups !== after.groups || before.selection !== after.selection
     || item.id !== after.item.id || item.kind !== after.item.kind || item.pinned !== after.item.pinned
-    || item.row.workspaceId !== after.item.row.workspaceId || item.recent?.key !== after.item.recent?.key
+    || item.row.workspaceId !== after.item.row.workspaceId || item.row.preview !== after.item.row.preview
+    || item.recent?.key !== after.item.recent?.key
     || item.recent?.activity !== after.item.recent?.activity) return false
   const a = header.props
   const b = next.props
@@ -99,7 +100,8 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, gro
   const { id, pinned, recent, row } = item
   const decorate = target => target && ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id, selection }) } })
   const dismiss = recent && dismissAction(groups, recent, t)
-  const actions = dismiss ? <Dismiss action={dismiss}/> :
+  // 缓存预览没有原生操作按钮。等正式工作区到达后再挂载依赖这些按钮定位的图钉。
+  const actions = dismiss ? <Dismiss action={dismiss}/> : !row.preview &&
     <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')}
       toggle={() => groups.submit({ type: 'pin', id, pinned: !pinned })}/>
   return cloneElement(header, {
