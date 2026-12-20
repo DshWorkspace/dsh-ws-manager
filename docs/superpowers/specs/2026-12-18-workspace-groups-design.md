@@ -159,7 +159,11 @@
 
 `workspace_groups` 存储域的版本为 1。全局记录保存修订号、按手动顺序排列的节点数组、视图及排序偏好。每个节点用 `parent` 指向父分组，根层为 `null`。智能组同时保存开启时间和按成员身份索引的移除时间。工作区身份可能包含目录路径，因此整个共享树接口仅向 DSH Host 所有者开放。
 
-`/api/workspace-groups` 支持 GET 读取快照。浏览器使用 EventSource 订阅，连接时收到完整快照，后续只在成功持久化变更后推送。POST 接收 JSON 格式的 `revision` 和 `action`。Host 串行检查修订号、校验命令并持久化，冲突响应为 HTTP 409 并带回当前树。客户端只自动补齐目录身份，用户提交的过期结构编辑需要重新操作。
+每页在 DSH 已有的 Gateway WebSocket 上打开一条 `workspaceGroups/watch` 逻辑流。后台标签页保持同步，不占用同源 HTTP/1.1 请求连接。Host 在读取存储前检查 owner 身份。首帧为当前完整快照，后续仅在成功持久化变更后推送。发送受阻时只保留最新快照。取消订阅、断线和插件卸载都会释放监听。
+
+客户端通过 `ctx.remote.$stream` 跟随 Gateway 重连，手动重试只重启分组流。首个快照恢复视图、排序和展开偏好，重连快照补齐共享数据并保留本页偏好。断线期间，迟到的保存回执可推进修订号，只有收到订阅快照才恢复在线状态。
+
+`/api/workspace-groups` 的 GET 只返回一次 JSON 快照，已加载旧版 EventSource 的页面需要刷新。POST 接收 JSON 格式的 `revision` 和 `action`。Host 串行检查修订号、校验命令并持久化，冲突响应为 HTTP 409 并带回当前树。客户端只自动补齐目录身份，用户提交的过期结构编辑需要重新操作。
 
 拖动成功后，`reveal` 指定需要定位的节点。仅在拖动项包含普通节点且同级顺序实际改变时，Host 才在回执中附带 `reordered: true`，让发起拖动的页面切到手动排序。即使其他页面已将 Host 偏好设为手动，当前页也按本次操作判断是否切换。
 
@@ -186,7 +190,8 @@
 
 ### 自动验证
 
-- `npm test` 覆盖排序、身份归并、批量编辑、无效操作、智能成员和可见性。
+- `npm test` 覆盖排序、身份归并、批量编辑、无效操作、智能成员和可见性，以及 Gateway 和 HTTP 的 owner 权限、持久化后推送、取消和卸载。
 - `npm run package:plugin` 生成当前版本的安装包。Web 测试使用这个包，在项目内创建独立的 DSH Home，不访问个人会话。
 - 设置 `DSH_BIN` 和 `CHROMIUM_BIN` 指向 DSH Web 0.3.0-rc.2 的 CLI 和 Chromium。用 `npm run test:web` 验证原生视图，可设置 `DSH_PULSE_PLUGIN` 验证运行计数。用 `npm run test:web -- --groups` 验证逻辑树和双客户端。
+- `npm run test:web -- --subscriptions` 用六个同源标签页验证 Gateway 复用、普通 HTTP 读写、跨页更新、断线时迟到的回执、自动重连补齐和本页偏好。设置 `FIREFOX_BIN` 可用 Playwright 配套的 Firefox 运行此项。
 - 分组测试可设置 `DSH_CODEX_PLUGIN` 指向共存版安装包，使用隔离的 Codex 和 ACP 目录响应检查跨页面共享。加上 `--codex-first` 验证相反的安装顺序。

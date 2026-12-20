@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { checkWorkspaceActions, testGroups } from './group-web.mjs'
+import { testSubscriptions } from './subscriptions-web.mjs'
 import { testArchive } from './archive-web.mjs'
 import { testPicker } from './picker-web.mjs'
 import { testSessionTabs } from './tab-web.mjs'
@@ -11,7 +12,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
-import { chromium } from 'playwright-core'
+import { chromium, firefox } from 'playwright-core'
 import pkg from '../package.json' with { type: 'json' }
 
 const root = resolve(import.meta.dirname, '..')
@@ -110,7 +111,9 @@ try {
     if (line.startsWith('dsh web: ')) { url = line.slice('dsh web: '.length); break }
   }
   assert.ok(url, 'DSH 未启动')
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN, env, headless: true })
+  browser = process.env.FIREFOX_BIN && process.argv.includes('--subscriptions')
+    ? await firefox.launch({ executablePath: process.env.FIREFOX_BIN, env, headless: true })
+    : await chromium.launch({ executablePath: process.env.CHROMIUM_BIN, env, headless: true })
   const context = await browser.newContext({ viewport: { width: 1400, height: 960 }, locale: 'en-US' })
   page = await context.newPage()
   page.setDefaultTimeout(8000)
@@ -130,7 +133,9 @@ try {
     await page.keyboard.press('Escape')
   }
   await button('Continue').click()
-  if (process.argv.includes('--picker')) {
+  if (process.argv.includes('--subscriptions')) {
+    await testSubscriptions(page, url, errors)
+  } else if (process.argv.includes('--picker')) {
     await testPicker(browser, page, url, errors, codex, workspaceIds.length === 1)
   } else if (process.argv.includes('--tabs')) {
     await testSessionTabs(browser, page, url, errors)

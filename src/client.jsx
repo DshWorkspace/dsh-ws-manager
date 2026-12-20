@@ -1,5 +1,6 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { archiveActions, dismissAction, registerGroupMenus, treeActions } from './group-menu.jsx'
+import { groupSubscription } from './group-subscription.js'
 import { restoreOnUse } from './workspace-archive.js'
 import { workspacePreferences } from './preferences.js'
 import { withWorkspaceOrder } from './sidebar.jsx'
@@ -43,10 +44,11 @@ const labels = {
   },
 }
 
-export const inject = ['slots', 'locale', 'contextMenus', 'workspaces', 'sessions']
+export const inject = ['slots', 'locale', 'contextMenus', 'workspaces', 'sessions', 'remote']
 
 /** 为浏览器侧栏及工作区菜单共享同一份偏好，不写入会话置顶或工作区登记表。 */
-export function apply(ctx) {
+export async function apply(ctx) {
+  await ctx.remote.$mount(groupSubscription)
   ctx.effect(() => ctx.locale.register(locale, labels))
   const t = ctx.locale.bind(locale)
   const preferences = workspacePreferences(ctx, t)

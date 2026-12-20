@@ -1,21 +1,60 @@
 import { changeGroups, groupDomain, InvalidChange } from './groups.js'
+import { groupSubscription } from './group-subscription.js'
 
-export const inject = ['storageDomain', 'webServer']
+export const inject = ['storageDomain', 'webServer', 'loader', 'typert']
 
 /** 修订号校验和写入必须在同一个串行队列内。只向有权读取整个目录的 Host 所有者提供共享树。 */
-export function apply(ctx) {
+export async function apply(ctx) {
+  const { TypertRemoteService, RemoteError } = await ctx.loader.import('@deepseek-ai/dsh-typert-protocol')
   let domain
   let pending = Promise.resolve()
-  const streams = new Set()
+  const life = new AbortController()
+  const listeners = new Set()
   const open = () => domain ??= ctx.storageDomain.open(groupDomain()).catch(error => {
     domain = undefined
     throw error
   })
-  const frame = tree => 'data: ' + JSON.stringify(tree) + '\n\n'
   ctx.effect(() => async () => {
-    for (const stream of streams) stream.end()
+    life.abort()
     await pending
     await (await domain)?.close()
+  })
+
+  class WorkspaceGroups extends TypertRemoteService {
+    constructor() { super(ctx, 'workspaceGroups') }
+
+    async *watch(signal) {
+      if (this.ctx.invocation.peer.principal.kind !== 'owner') {
+        throw new RemoteError('remote-access/denied', '只有 Host 所有者可以订阅工作区分组。', {
+          action: 'workspaceGroups/watch', reason: 'owner-required',
+        })
+      }
+      const lifetime = AbortSignal.any([signal, life.signal])
+      const store = (await open()).global
+      if (lifetime.aborted) return
+      // 读取首帧与挂接监听之间不让出执行权。Gateway 忙时只保留最新完整快照。
+      let latest = store.get()
+      let wake = Promise.withResolvers()
+      const notify = snapshot => { latest = snapshot; wake.resolve() }
+      const stop = () => wake.resolve()
+      listeners.add(notify)
+      lifetime.addEventListener('abort', stop, { once: true })
+      try {
+        while (!lifetime.aborted) {
+          yield latest
+          await wake.promise
+          wake = Promise.withResolvers()
+        }
+      } finally {
+        listeners.delete(notify)
+        lifetime.removeEventListener('abort', stop)
+      }
+    }
+  }
+  new WorkspaceGroups()
+  ctx.typert.register({
+    package: groupSubscription.package, face: 'host', schemas: [], invocations: groupSubscription.descriptors,
+    model: { services: [], events: [], objects: [] },
   })
 
   ctx.effect(() => ctx.webServer.register({
@@ -26,14 +65,7 @@ export function apply(ctx) {
       if (peer?.principal.kind !== 'owner') return send(403)
       try {
         const store = (await open()).global
-        if (req.method === 'GET') {
-          if (req.headers.accept !== 'text/event-stream') return send(200, store.get())
-          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' })
-          streams.add(res)
-          res.once('close', () => streams.delete(res))
-          res.write(frame(store.get()))
-          return
-        }
+        if (req.method === 'GET') return send(200, store.get())
         if (req.method !== 'POST') return send(405)
         if (req.headers['content-type'] !== 'application/json') return send(415)
         const chunks = []
@@ -45,8 +77,8 @@ export function apply(ctx) {
           const result = changeGroups(previous, action)
           if (result.tree !== previous) {
             await store.set(result.tree)
-            const message = frame({ ...result.tree, change: action.type })
-            for (const stream of streams) stream.write(message)
+            const snapshot = { ...result.tree, change: action.type }
+            for (const notify of listeners) notify(snapshot)
           }
           send(200, result)
         })

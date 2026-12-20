@@ -23,6 +23,7 @@
     "locale/",
     "src/host.js",
     "src/groups.js",
+    "src/group-subscription.js",
     "dist/",
     "cordis.patch.yml",
     "manual/"
@@ -50,15 +51,18 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "esbuild test/order.test.mjs --bundle --platform=node --format=esm --outfile=.runtime/order.test.mjs && node --test .runtime/order.test.mjs test/groups.test.mjs",
+    "test": "esbuild test/order.test.mjs --bundle --platform=node --format=esm --outfile=.runtime/order.test.mjs && node --test .runtime/order.test.mjs test/groups.test.mjs test/subscriptions.test.mjs",
     "test:web": "node test/web.mjs",
     "prepack": "npm run build",
     "package:plugin": "node scripts/package.mjs"
   },
   "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-api-gateway": "0.3.0-rc.2",
     "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-ui-conversation": "0.3.0-rc.2",
     "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-registry": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-text-search": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-values": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.2",

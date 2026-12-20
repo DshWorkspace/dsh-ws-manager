@@ -15,36 +15,57 @@ export function sharedGroups(ctx, t, sessionKey) {
   }
   let source, pendingView, tail = Promise.resolve()
   const life = new AbortController()
+  const remote = ctx.get('remote.workspaceGroups')
 
-  function receive(tree, change) {
-    const current = get().tree
+  function receive(tree, change, fromStream = false) {
+    const { tree: current, online } = get()
     if (current && current.revision > tree.revision) return
+    // 断线前提交的 HTTP 回执仍可推进修订号，只有订阅快照能恢复在线状态。
+    const restored = fromStream && !online
     if (!current) {
       const expansion = Object.fromEntries(tree.nodes.filter(item => item.expanded !== undefined)
         .map(item => [item.id, item.expanded]))
       if (tree.looseExpanded !== undefined) expansion[''] = tree.looseExpanded
       patch({ tree, grouped: tree.grouped, order: tree.order, expansion, online: true, failed: false })
-    } else if (tree.revision !== current.revision || !get().online) {
+    } else if (tree.revision !== current.revision || restored) {
       // 跳过修订或断线重连时，完整快照可能还包含结构编辑。
-      const preferenceOnly = get().online && change === 'expand' && tree.revision === current.revision + 1
-      patch({ tree, online: true, failed: false }, !preferenceOnly)
+      const preferenceOnly = online && change === 'expand' && tree.revision === current.revision + 1
+      patch(restored ? { tree, online: true, failed: false } : { tree }, !preferenceOnly)
     }
   }
-  function connect() {
-    source?.close()
-    source = new EventSource(url)
-    source.onmessage = event => {
-      const enterView = pendingView
-      pendingView = undefined
-      const { change, ...tree } = JSON.parse(event.data)
-      receive(tree, change)
-      enterView?.()
+  function disconnected() {
+    patch({ online: false, failed: true })
+  }
+
+  // Gateway 负责等待物理连接恢复。手动重试只重启本页的逻辑流，首帧补齐断线期间的修改。
+  async function connect() {
+    if (life.signal.aborted) return
+    if (source && !source.signal.aborted) return source.restart()
+    source = ctx.remote.$stream({
+      name: 'Workspace groups',
+      open: signal => remote.watch(signal),
+      ended: () => Object.assign(new Error('分组订阅已结束。'), { code: 'gateway/carrier-lost' }),
+      carrierFailed: disconnected,
+    })
+    try {
+      for await (const item of source) {
+        if (item.signal.aborted) continue
+        const { change, ...tree } = item.value
+        const enterView = pendingView
+        pendingView = undefined
+        receive(tree, change, true)
+        item.accept()
+        enterView?.()
+      }
+    } catch (error) {
+      if (life.signal.aborted) return
+      disconnected()
+      ctx.logger.warn('workspace-groups: %s', error)
     }
-    source.onerror = () => patch({ online: false, failed: true })
   }
   ctx.effect(() => {
-    connect()
-    return () => { life.abort(); source.close() }
+    void connect()
+    return () => { life.abort(); return source.dispose() }
   })
 
   // 同一页面快速连续操作排队，外部变更不覆盖已捕获的编辑。目录同步可用最新快照重新尝试。
@@ -78,7 +99,7 @@ export function sharedGroups(ctx, t, sessionKey) {
     }).catch(() => {
       if (!life.signal.aborted) {
         ctx.contextMenus.notify(t('saveFailed'))
-        patch({ online: false, failed: true })
+        disconnected()
       }
       return false
     })
@@ -124,7 +145,7 @@ export function sharedGroups(ctx, t, sessionKey) {
       void submit({ type: 'view', grouped: true, order, keys: tree.initialized ? undefined : workspaceKeys() })
     } else {
       pendingView = () => enter(order, workspaceKeys)
-      connect()
+      void connect()
     }
   }
   function leave(order) {
