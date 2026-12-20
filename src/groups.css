@@ -66,13 +66,19 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 .wo-workspace-label {
   position: absolute;
   box-sizing: border-box;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--dsw-alias-label-primary-foreground);
   background: var(--dsw-alias-label-primary);
   font-weight: 500;
   pointer-events: none;
+}
+/* 只下移名称和省略号做光学居中，保留标签和新建按钮的位置。 */
+.wo-workspace-label > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateY(.5px);
 }
 /* 原生 32px 行内的 20px 标题上下各留 6px，角标跨在两行交界处，不参与排版。 */
 [data-wo-workspace=single] .wo-workspace-label {

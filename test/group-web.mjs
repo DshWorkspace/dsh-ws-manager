@@ -746,7 +746,18 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     await chats.nth(4).waitFor()
     assert.ok(await isCornerLabel(names.last()))
     assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild', longName, 'CodexChild'])
-    assert.ok(await names.first().evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'))
+    for (const label of [names.first(), names.nth(2)]) {
+      const metrics = await label.evaluate(el => {
+        const title = el.firstElementChild
+        const box = el.getBoundingClientRect()
+        const text = title.getBoundingClientRect()
+        return {
+          offset: text.y - box.y + (text.height - box.height) / 2,
+          ellipsis: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
+        }
+      })
+      assert.deepEqual(metrics, { offset: 0.5, ellipsis: true }, '角标和组头的长名称应省略并下移半像素')
+    }
     // 两条单独会话后紧跟长组头，角标应落在原生标题之间，悬停时也不遮挡操作图标。
     await chats.first().hover()
     const layout = await sessionLayout(group('Recent sessions', codex), chats)
