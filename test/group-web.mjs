@@ -54,6 +54,18 @@ function isCornerLabel(label) {
   return label.evaluate(el => el.getBoundingClientRect().bottom > el.parentElement.getBoundingClientRect().bottom)
 }
 
+function workspaceLabelMetrics(label) {
+  return label.evaluate(el => {
+    const title = el.firstElementChild
+    const box = el.getBoundingClientRect()
+    const text = title.getBoundingClientRect()
+    return {
+      offset: text.y - box.y + (text.height - box.height) / 2,
+      ellipsis: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
+    }
+  })
+}
+
 async function checkRecentGroup(heading, rows, nativeLayout) {
   const page = heading.page()
   const label = rows.locator('.wo-workspace-label')
@@ -572,6 +584,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await childSession.click({ button: 'middle' })
   await copy.getByRole('treeitem').click({ button: 'middle' })
   const remoteSession = other.locator('[data-row-key^="session:recent:"]')
+  assert.equal((await workspaceLabelMetrics(remoteSession.locator('.wo-workspace-label'))).offset, 0.5,
+    '触屏角标文字应保留下移半像素的补偿')
   const remoteMain = other.locator('[data-slot="main"] [data-conversation-session]:visible')
   const activeSessions = () => remoteMain.evaluateAll(rows => rows.map(row => row.dataset.conversationSession))
   const beforeDismiss = await activeSessions()
@@ -747,16 +761,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     assert.ok(await isCornerLabel(names.last()))
     assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild', longName, 'CodexChild'])
     for (const label of [names.first(), names.nth(2)]) {
-      const metrics = await label.evaluate(el => {
-        const title = el.firstElementChild
-        const box = el.getBoundingClientRect()
-        const text = title.getBoundingClientRect()
-        return {
-          offset: text.y - box.y + (text.height - box.height) / 2,
-          ellipsis: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
-        }
-      })
-      assert.deepEqual(metrics, { offset: 0.5, ellipsis: true }, '角标和组头的长名称应省略并下移半像素')
+      assert.deepEqual(await workspaceLabelMetrics(label), { offset: -0.5, ellipsis: true },
+        '桌面角标和组头的长名称应省略并上移半像素')
     }
     // 两条单独会话后紧跟长组头，角标应落在原生标题之间，悬停时也不遮挡操作图标。
     await chats.first().hover()

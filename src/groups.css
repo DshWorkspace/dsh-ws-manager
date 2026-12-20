@@ -72,13 +72,13 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
   font-weight: 500;
   pointer-events: none;
 }
-/* 只下移名称和省略号做光学居中，保留标签和新建按钮的位置。 */
+/* 桌面与触屏的默认字体基线有差异。只移动名称和省略号，保留标签和新建按钮的位置。 */
 .wo-workspace-label > span {
   display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transform: translateY(.5px);
+  transform: translateY(-.5px);
 }
 /* 原生 32px 行内的 20px 标题上下各留 6px，角标跨在两行交界处，不参与排版。 */
 [data-wo-workspace=single] .wo-workspace-label {
@@ -146,6 +146,7 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
   html[data-input-modality=keyboard] :focus-within > .wo-draft-actions { display: inline-flex; }
 }
 @media (hover: none) {
+  .wo-workspace-label > span { transform: translateY(.5px); }
   .wo-workspace-label button { display: none; }
   .wo-group[aria-expanded=true] .wo-actions { display: inline-flex; }
 }
