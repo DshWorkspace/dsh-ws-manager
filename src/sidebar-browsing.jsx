@@ -88,7 +88,9 @@ export function useSidebarOrder(props, preferences, orderBy) {
   const previous = last.current
   const keep = held.current && previous?.mode === animationResetKey && previous.orderBy === orderBy
     && (!blank || blank === previous.blank) && !props.revealSessionId
-  const browsing = sidebarOrder(keep ? previous : undefined, running)
+  // 切到历史会话时原草稿仍在目录中。首发若换了 ID，原草稿会随主视图交接退出目录。
+  const replacement = previous?.blank && !list.byId[previous.blank] ? current : undefined
+  const browsing = sidebarOrder(keep ? previous : undefined, running, replacement)
   useLayoutEffect(() => {
     last.current = { sections: browsing.sections, pending: browsing.pending, mode: animationResetKey, orderBy, blank }
     const notice = preferences.orderNotice

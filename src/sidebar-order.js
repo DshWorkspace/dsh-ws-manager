@@ -12,7 +12,7 @@ export function runningTimes(list, statuses, previous) {
 }
 
 /** 每次渲染只读取上一次已提交的 ID 顺序。新建分区直接用当前顺序，旧分区保留仍在场的行。 */
-export function sidebarOrder({ sections: previous } = {}, running) {
+export function sidebarOrder({ sections: previous, blank } = {}, running, replacement) {
   const sections = new Map()
   const order = { sections, pending: false, keep, running }
 
@@ -22,7 +22,10 @@ export function sidebarOrder({ sections: previous } = {}, running) {
     // 置顶、取消或手动调整置顶顺序属于明确操作，应立即显示新位置。
     sections.set(key, { ids, fixed })
     if (!prior || prior.fixed !== fixed || ids.length < 2) return rows
-    const before = prior.ids
+    // 正式 ID 可能已随目录更新追加到末尾。让它占用草稿原位，避免分页把当前会话藏起来。
+    const before = blank && replacement && (key === 'recent' || key.startsWith('sessions:')) && prior.ids.includes(blank)
+      ? prior.ids.filter(value => value !== replacement).map(value => value === blank ? replacement : value)
+      : prior.ids
     for (let i = 0; i < fixed; i++) if (ids[i] !== before[i]) return rows
     if (!before.length || ids.every((value, i) => value === before[i])) return rows
     const remaining = new Map(rows.map((row, i) => [ids[i], row]))

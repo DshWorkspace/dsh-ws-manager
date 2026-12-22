@@ -107,6 +107,34 @@ test('分页外的会话更新时保留前五行，新成员按批追加，顺�
   assert.equal(last.pending, false)
 })
 
+test('浏览时首发换 ID，正式会话在工作区和最近会话接替草稿，后台新增仍排在末尾', () => {
+  const history = Array.from({ length: 60 }, (_, i) => 'old-' + i)
+  const first = sidebarOrder()
+  first.keep('sessions:project', ['draft', ...history])
+  // 目录可能早于导航发布正式会话，交接时两种顺序都只留下一个正式行。
+  first.keep('recent', ['draft', ...history, 'sent'])
+  const previous = { sections: first.sections, blank: 'draft' }
+  const next = sidebarOrder(previous, undefined, 'sent')
+  const latest = ['background', 'sent', ...history.toReversed()]
+  const expected = ['sent', ...history, 'background']
+  assert.deepEqual(next.keep('sessions:project', latest), expected)
+  const recent = next.keep('recent', latest.map(id => ({ id })), item => item.id)
+  assert.deepEqual(recent.map(item => item.id), expected)
+  assert.equal(next.pending, true)
+  assert.equal(first.sections.get('recent').ids[0], 'draft')
+})
+
+test('只有首发换 ID 时不提示重排，切到历史会话仍按原顺序浏览', () => {
+  const first = sidebarOrder()
+  first.keep('recent', ['draft', 'a', 'b'])
+  const previous = { sections: first.sections, blank: 'draft' }
+  const sent = sidebarOrder(previous, undefined, 'sent')
+  assert.deepEqual(sent.keep('recent', ['sent', 'a', 'b']), ['sent', 'a', 'b'])
+  assert.equal(sent.pending, false)
+  const switched = sidebarOrder(previous)
+  assert.deepEqual(switched.keep('recent', ['b', 'a']), ['a', 'b'])
+})
+
 test('仅在没有活动时按工作区创建时间排，忽略改名时间和无效时间', () => {
   const at = ms => new Date(ms).toISOString()
   const rows = [{ ...row('unknown'), createdAt: 'invalid' }, { ...row('old'), createdAt: at(10), updatedAt: at(70) },
