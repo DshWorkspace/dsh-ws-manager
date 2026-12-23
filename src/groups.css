@@ -147,7 +147,9 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 }
 @media (hover: none) {
   .wo-workspace-label > span { transform: translateY(.5px); }
-  .wo-workspace-label button { display: none; }
+  /* 让原有新建按钮覆盖整个标签，聚合页仍能从按钮识别工作区并弹出来源菜单。 */
+  .wo-workspace-label button { width: 100%; pointer-events: auto; opacity: 1; }
+  .wo-workspace-label button svg { display: none; }
   .wo-group[aria-expanded=true] .wo-actions { display: inline-flex; }
 }
 @media (prefers-reduced-motion: no-preference) {

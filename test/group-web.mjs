@@ -193,6 +193,42 @@ async function checkTouchSelection(page, original, copy) {
   console.log('触屏抽屉长按原行与副本、滑动与双指取消、复选框与标题点按通过')
 }
 
+// 点标签本身，验证触摸命中区域和会话行的点击行为互不干扰。
+async function checkTouchWorkspaceLabel(browser, url, errors, aggregate) {
+  const mobile = await browser.newPage({ viewport: { width: 412, height: 844 }, locale: 'en-US', hasTouch: true })
+  mobile.setDefaultTimeout(8000)
+  mobile.on('pageerror', error => errors.push(error.stack ?? error.message))
+  await mobile.goto(url)
+  const start = mobile.getByRole('button', { name: 'Continue', exact: true })
+  const open = mobile.locator('[data-sidebar-opener]')
+  await start.or(open).first().waitFor()
+  if (await start.isVisible()) await start.tap()
+  if (aggregate) {
+    // 首次连接会重定向到默认模式，从已完成连接的页面切换到聚合页。
+    await open.waitFor()
+    await mobile.goto(new URL('?mode=aggregate', mobile.url()).href)
+  }
+  const recent = mobile.locator('[data-wo-recent]')
+  const choose = mobile.getByRole('button', { name: 'Choose workspace' }).filter({ hasText: 'Child' })
+  const editor = mobile.locator('[data-slot="main"] [data-composer-input][contenteditable="true"]:visible')
+  // 新页面默认打开最近项目的空草稿。切到历史后空草稿隐藏，填入内容后则保留。
+  async function tapLabel(position) {
+    await open.tap()
+    await recent.getByText('Order verified.', { exact: true }).tap()
+    await choose.waitFor({ state: 'hidden' })
+    await open.tap()
+    await recent.locator(`[data-wo-workspace=${position}] .wo-workspace-label`).tap()
+    if (aggregate) await mobile.getByRole('menuitem', { name: 'DSH', exact: true }).tap()
+    await choose.waitFor()
+  }
+  await tapLabel('single')
+  await editor.pressSequentially('Mobile draft')
+  await tapLabel('start')
+  await editor.filter({ hasText: 'Mobile draft' }).waitFor()
+  await mobile.close()
+  console.log('手机抽屉点击最近会话角标新建、点击组头恢复工作区草稿通过')
+}
+
 /** 使用两份独立的浏览器存储，验证真实 Host 的共享状态，不通过 localStorage 传递操作。 */
 export async function testGroups(browser, page, url, errors, codexPath, checkOrders) {
   const button = (name, parent = page) => parent.getByRole('button', { name, exact: true })
@@ -492,6 +528,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await button('Send message', main).click()
   await main.getByText('Order verified.', { exact: true }).nth(1).waitFor()
   await recentProject.getByRole('treeitem').click()
+  await checkTouchWorkspaceLabel(browser, url, errors, !!codexPath)
   const childSession = page.locator('[data-row-key^="session:recent-"]')
   // 同一条会话和草稿分别出现在普通工作区、最近项目和最近会话中。
   const newInChild = button('New session in Child', workspaceLabel)
