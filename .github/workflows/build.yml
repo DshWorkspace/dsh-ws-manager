@@ -9,6 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
+      release-notes: ${{ steps.notes.outputs.path }}
       release-filename: ${{ steps.package.outputs.release-filename }}
       prerelease: ${{ steps.package.outputs.prerelease }}
     steps:
@@ -36,6 +37,16 @@ jobs:
             fi
           fi
           printf 'filename=%s\n' "$filename" >> "$GITHUB_OUTPUT"
+      - name: Validate release notes
+        id: notes
+        if: steps.package.outputs.release-filename != ''
+        run: |
+          notes=".github/releases/v${GITHUB_REF_NAME#v}.md"
+          if [[ ! -f "$notes" ]] || ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::Missing or empty release notes: $notes"
+            exit 1
+          fi
+          printf 'path=%s\n' "$notes" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm test
       - run: npm run package:plugin
@@ -74,6 +85,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/releases
       - uses: actions/download-artifact@v8
         with:
           name: dsh-ws-manager
@@ -83,9 +98,11 @@ jobs:
           if [[ "$PRERELEASE" == true ]]; then
             flags+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file "$RELEASE_NOTES" \
             "${flags[@]}" "artifacts/$RELEASE_FILENAME"
         env:
+          RELEASE_NOTES: ${{ needs.build.outputs.release-notes }}
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
           RELEASE_FILENAME: ${{ needs.build.outputs.release-filename }}
