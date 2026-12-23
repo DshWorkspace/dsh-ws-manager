@@ -1,6 +1,6 @@
 {
   "name": "dsh-ws-manager",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "icon": "./assets/workspace-manager-icon.svg",
   "repository": {
     "type": "git",
