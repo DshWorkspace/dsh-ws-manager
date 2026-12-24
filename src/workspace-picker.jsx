@@ -5,7 +5,6 @@ import { GroupIcon } from './group-menu.jsx'
 import { CopyMark } from './group-rows.jsx'
 import { pickerRows } from './picker-rows.js'
 import { ArchiveMark } from './pin.jsx'
-import { useRunningTimes } from './sidebar-browsing.jsx'
 import { sidebarOrder } from './sidebar-order.js'
 
 const line = { display: 'flex', alignItems: 'center', gap: 6 }
@@ -74,15 +73,13 @@ export function withWorkspacePicker(Native, preferences, enabled, expansion, gro
     const state = useSyncExternalStore(groups.subscribe, () => open && groups.getView())
     const expanded = useSyncExternalStore(expansion.subscribe, () => open && expansion.getSnapshot())
     const list = owner.useSessions(value => open && value)
-    const statuses = owner.useSessionStatus(value => open && value)
-    const running = useRunningTimes(list, statuses, preferences)
     const last = useRef()
     const ordered = useMemo(() => {
       if (!open) return
-      const browsing = sidebarOrder(last.current, running)
+      const browsing = sidebarOrder(last.current)
       const rows = pickerRows(snapshot, list, preference, preferences.original, state, expanded, groupBy(), browsing)
       return { rows, sections: browsing.sections }
-    }, [open, snapshot, list, running, preference, state, expanded])
+    }, [open, snapshot, list, preference, state, expanded])
     useLayoutEffect(() => { last.current = ordered }, [ordered])
 
     // DSH 在仅有一个工作区时省略搜索。归档后仍须能找到它，不能把菜单变成只能添加。

@@ -1,6 +1,6 @@
-import { currentRowSessionId, orderByRecency } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
+import { currentRowSessionId } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
-import { runningTimes, sidebarOrder } from './sidebar-order.js'
+import { runningSessions, sidebarOrder } from './sidebar-order.js'
 
 // 监听侧栏本身，避免跨行、移到标题或在抽屉内滚动时反复解除保序。
 function watchSidebar(sidebar, menus, options, held, apply) {
@@ -54,15 +54,6 @@ function watchSidebar(sidebar, menus, options, held, apply) {
   }
 }
 
-/** 同一页看到的是同一轮运行，打开选择器时不要用流式输出时间重新确定起点。 */
-export function useRunningTimes(list, statuses, preferences) {
-  const running = useMemo(() => list && runningTimes(list, statuses, preferences.running), [list, statuses, preferences])
-  useLayoutEffect(() => {
-    if (running) preferences.running = running
-  }, [running, preferences])
-  return running
-}
-
 /** 只改变交给原生分页的 ID 顺序。保留实时摘要、可见性、原生会话置顶和拖动处理。 */
 export function useSidebarOrder(props, preferences, orderBy) {
   const marker = useRef(null)
@@ -71,7 +62,7 @@ export function useSidebarOrder(props, preferences, orderBy) {
   const [, refresh] = useReducer(n => n + 1, 0)
   const apply = useCallback(() => {
     if (!last.current?.pending) return
-    last.current = undefined
+    last.current = { runs: last.current.runs }
     refresh()
   }, [])
   useLayoutEffect(() => {
@@ -82,7 +73,7 @@ export function useSidebarOrder(props, preferences, orderBy) {
 
   const { list, animationResetKey } = props
   const statuses = props.useSessionStatus(state => state)
-  const running = useRunningTimes(list, statuses, preferences)
+  const running = useMemo(() => runningSessions(list, statuses), [list, statuses])
   const current = useMemo(() => currentRowSessionId(list), [list])
   const blank = list.byId[current]?.blank ? current : undefined
   const previous = last.current
@@ -90,9 +81,9 @@ export function useSidebarOrder(props, preferences, orderBy) {
     && (!blank || blank === previous.blank) && !props.revealSessionId
   // 切到历史会话时原草稿仍在目录中。首发若换了 ID，原草稿会随主视图交接退出目录。
   const replacement = previous?.blank && !list.byId[previous.blank] ? current : undefined
-  const browsing = sidebarOrder(keep ? previous : undefined, running, replacement)
+  const browsing = sidebarOrder(keep ? previous : { runs: previous?.runs }, running, replacement)
   useLayoutEffect(() => {
-    last.current = { sections: browsing.sections, pending: browsing.pending, mode: animationResetKey, orderBy, blank }
+    last.current = { sections: browsing.sections, runs: browsing.runs, pending: browsing.pending, mode: animationResetKey, orderBy, blank }
     const notice = preferences.orderNotice
     if (browsing.pending !== !!notice.getSnapshot()) notice.set(browsing.pending ? { apply } : null)
   })
@@ -101,23 +92,12 @@ export function useSidebarOrder(props, preferences, orderBy) {
   // DSH 的动画键以「视图/会话排序/归档筛选」开头，来源还可追加 Agents 筛选。
   let native = props
   if (animationResetKey.split('/')[1] === 'updated') {
-    // 仅向原生排序函数提供运行起点，不能让原生行显示旧时间。
-    let summaries = list.byId
-    for (const [id, time] of running) {
-      if (list.byId[id].updatedAt === time) continue
-      if (summaries === list.byId) summaries = { ...list.byId }
-      summaries[id] = { updatedAt: time }
-    }
-    function sessions(key, ids) {
-      const ranked = summaries !== list.byId && ids.some(id => running.has(id))
-        ? orderByRecency(ids, summaries) : ids
-      return browsing.keep('sessions:' + key, ranked)
-    }
+    // DSH 已按最新活动排序，并把当前草稿放在首位。
     const workspaces = props.workspaces.map(row => {
-      const sessionIds = sessions(row.workspaceId, row.sessionIds)
+      const sessionIds = browsing.sessions('sessions:' + row.workspaceId, row.sessionIds)
       return sessionIds === row.sessionIds ? row : { ...row, sessionIds }
     })
-    native = { ...props, workspaces, ungroupedSessionIds: sessions('', props.ungroupedSessionIds) }
+    native = { ...props, workspaces, ungroupedSessionIds: browsing.sessions('sessions:', props.ungroupedSessionIds) }
   }
 
   return { native, browsing, current, marker: <span hidden ref={marker}/> }

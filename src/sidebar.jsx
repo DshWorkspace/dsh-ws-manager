@@ -166,9 +166,9 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     const { native: props, browsing, marker } = useSidebarOrder(native, preferences, preference.orderBy)
     const { workspaces, list, rowState, renderFactorySlot, insertWorkspaceBefore } = native
     const ranks = useMemo(() => {
-      const rows = orderWorkspaces(workspaces, list, rowState.archivedSessionIds, preference, browsing.running)
+      const rows = orderWorkspaces(workspaces, list, rowState.archivedSessionIds, preference)
       return rows === workspaces ? null : new Map(rows.map(({ workspaceId }, index) => [workspaceId, index]))
-    }, [workspaces, list, rowState.archivedSessionIds, preference, browsing.running])
+    }, [workspaces, list, rowState.archivedSessionIds, preference])
     const pins = useMemo(() => new Set(preference.pinned), [preference.pinned])
     let saving = false
     const tree = Tree({

@@ -142,7 +142,7 @@ try {
   } else if (process.argv.includes('--archive')) {
     holdReplies = true
     await testArchive(browser, page, url, errors, reply.resolve)
-  } else if (process.argv.includes('--stability')) {
+  } else if (process.argv.includes('--stability') || process.argv.includes('--recency')) {
     holdReplies = false
     await testStability(url, button)
   } else if (process.argv.includes('--groups')) {
@@ -186,8 +186,9 @@ async function testStability(url, button) {
       if (await row.getAttribute('aria-expanded') === 'false') await row.click()
       await writer.locator('[data-row-key="session:' + ids.get(name) + '"]').click()
     }
-    // 首次在默认目录点击新建会复用初始空草稿。
+    // 首次在默认目录点击新建会复用初始空草稿。选择其他目录时也要等编辑器完成切换。
     if (ids.size) await main.and(writer.locator(':not([data-conversation-session="' + previous + '"])')).waitFor()
+    else await button('Choose workspace', writer).filter({ hasText: name }).waitFor()
     await editor.pressSequentially(name + turn)
     await button('Send message', main).click()
     if (holdReplies) await button('Stop generating', main).waitFor()
@@ -219,6 +220,74 @@ async function testStability(url, button) {
     }), '更新提示应无边框，图标和文字完整显示在标题内，保留工具栏按钮的点击高度')
   }
   await away()
+  if (process.argv.includes('--recency')) {
+    // 让草稿的创建时间落到首屏外，再编辑并切走。原生分页只额外显示当前草稿。
+    await choose.click()
+    await page.getByRole('menuitem', { name: 'Child', exact: true }).click()
+    await choose.filter({ hasText: 'Child' }).waitFor()
+    await away()
+    await send('Other', 0)
+    await send('Sibling', 0)
+    for (let i = 0; i < 10; i++) await send('Parent', 0)
+    await recent.nth(5).waitFor()
+    const composer = page.locator('[data-slot="main"] [data-composer-input][contenteditable="true"]:visible')
+    await composer.pressSequentially('Keep this draft')
+    const draft = recent.filter({ hasText: 'Draft · Keep this draft' })
+    await draft.waitFor()
+    assert.equal(await recent.first().getAttribute('aria-description'), 'Child', '当前草稿应在第一页首位')
+    async function switchAway() {
+      await recent.filter({ hasText: 'Order verified.' }).first().click()
+      await choose.waitFor({ state: 'hidden' })
+      await away()
+      await page.waitForTimeout(360)
+      await pending.waitFor({ state: 'detached' })
+    }
+    await switchAway()
+    assert.equal(await draft.count(), 1, '刚编辑过的草稿切走后仍应在第一页')
+    await first('Child')
+    await send('Parent', 0)
+    await first('Parent')
+    await draft.click()
+    await composer.filter({ hasText: 'Keep this draft' }).waitFor()
+    await first('Child')
+    await switchAway()
+    await first('Parent')
+    assert.equal(await recent.nth(1).getAttribute('aria-description'), 'Child', '仅打开草稿不能刷新编辑时间')
+    // 在另一个页面续发首屏外的旧会话。保持模型不回复，避免结束时的时间更新掩盖错误。
+    holdReplies = true
+    await send('Other', 1)
+    await first('Other')
+    assert.equal(await recent.first().getAttribute('data-row-key'), 'session:recent:' + ids.get('Other'))
+    assert.equal(await recent.count(), 5, '续发会话升到首位后应收回自动展开的旧行')
+    const more = page.locator('[data-row-key="overflow:recent"]')
+    await more.click()
+    await away()
+    await page.waitForTimeout(360)
+    assert.equal(await recent.count(), 10)
+    await send('Sibling', 1)
+    await recent.nth(1).and(page.locator('[aria-description="Other"], [aria-description="Sibling"]')).waitFor()
+    assert.deepEqual(await recent.evaluateAll(rows => rows.slice(0, 2).map(row => row.getAttribute('aria-description')).sort()),
+      ['Other', 'Sibling'])
+    assert.equal(await recent.count(), 10, '第二次自动展开收回后仍保留手动展开的一页')
+    // 手动收起时第九行仍是当前会话，切回前五行后才可以恢复默认条数。
+    const selected = page.locator('[aria-selected=true]')
+    await recent.nth(8).click()
+    await recent.nth(8).and(selected).waitFor()
+    await more.click()
+    await more.and(page.locator('[aria-expanded=true]')).click()
+    await recent.nth(9).waitFor({ state: 'detached' })
+    assert.equal(await recent.count(), 9)
+    assert.ok(await recent.nth(8).and(selected).isVisible())
+    await recent.nth(2).click()
+    await away()
+    await recent.nth(5).waitFor({ state: 'detached' })
+    assert.equal(await recent.count(), 5)
+    reply.resolve()
+    await main.getByText('Order verified.', { exact: true }).nth(1).waitFor()
+    await writer.close()
+    console.log('旧草稿编辑后切走仍在首页，重新打开不改变编辑时间，续发旧会话提前并收回多余自动展开通过')
+    return
+  }
   await send('Parent', 0)
   const choices = page.getByRole('menuitem')
   await choose.click()

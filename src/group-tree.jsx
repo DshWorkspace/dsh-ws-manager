@@ -156,12 +156,32 @@ function useRecentSection(Tree, native, recent, current) {
     rowState: { ...native.rowState, pinnedSessionIds: [] }, groupExpansion: { recent: true }, nestWorkspaces: false,
     revealSessionId: undefined, setGroupExpanded() {} })
   const list = tree.props.children[1]
-  const section = list.props.children[1][0]
-  // 折叠、隐藏或移空后，下次展开从原生默认条数开始。
-  const drop = section?.props.children[0].props.dropWatermarks
+  let section = list.props.children[1][0]
+  const [header, nested, rows, overflow] = section?.props.children ?? []
+  const manual = useRef()
+  const automatic = useRef(false)
+  const last = rows?.at(-1)?.props
+  const node = last?.node
+  // 原生分页只增不减。末行失去自动展示条件时，让 DSH 重新核算还需露出的行。
+  const attention = node && !node.blank && (node.running || node.runningSubagentCount > 0
+    || node.pendingInteraction || node.completed || node.id === last.currentId)
   useLayoutEffect(() => {
-    if (!recent.length) drop?.(key => key === 'recent')
-  }, [recent.length, drop])
+    if (!recent.length) manual.current = undefined
+    if (!recent.length || (automatic.current && !attention)) {
+      header?.props.dropWatermarks(key => key === 'recent')
+      manual.current?.()
+    }
+    automatic.current = attention
+  })
+  if (overflow) {
+    // 原生展开操作写入点击时确定的绝对条数（含全部展开）。只需保留最后一次，重算时恢复手动范围。
+    const toggle = () => {
+      manual.current = overflow.props['aria-expanded'] ? undefined : overflow.props.onClick
+      automatic.current = false
+      overflow.props.onClick()
+    }
+    section = cloneElement(section, {}, header, nested, rows, cloneElement(overflow, { onClick: toggle }))
+  }
   return [section, list.props.resetKey]
 }
 
@@ -226,7 +246,7 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
       const rowKey = 'session:' + section.key + ':' + element.key
       rowKeys.push(rowKey)
       return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details && recent[details.get(element.key)].recent}
-        draft={details && drafts.get(element.key)} workspace={labels?.[i]} native={native} groups={groups} t={t}/>
+        draft={details && drafts.get(element.key)?.input} workspace={labels?.[i]} native={native} groups={groups} t={t}/>
     })
     const content = details && !details.size ? <div className="wo-empty">{t('emptySessions')}</div> : children
     if (overflow) rowKeys.push(overflow.props['data-row-key'])

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { orderWorkspaces, preferenceKey, reconcilePins, migratePreferences } from '../src/order.js'
 import { workspaceOrderMenu } from '../src/menu.js'
-import { runningTimes, sidebarOrder } from '../src/sidebar-order.js'
+import { runningSessions, sidebarOrder } from '../src/sidebar-order.js'
 import { pickerRows } from '../src/picker-rows.js'
 
 function session(id, updatedAt, fields) {
@@ -79,17 +79,31 @@ test('主会话及草稿按最新活动排序，忽略侧会话、子智能体�
   assert.deepEqual(rows[3].sessionIds, ['new', 'fork'])
 })
 
-test('运行时真实更新时间继续前进，项目按本轮起点排序，结束后按最新时间排序', () => {
+test('运行中有新消息时，工作区与重新打开的工作区菜单都按最新活动排序', () => {
   const rows = [row('active', 'a'), row('done', 'b')]
   const data = list(session('a', 10, { running: true }), session('b', 15))
-  const statuses = new Map()
-  const running = runningTimes(data, statuses)
+  const pref = { archived: new Set(), pinned: [] }
+  const menu = () => pickerRows({ items: rows, archivedSessionIds: [] }, data, pref, undefined, {}, {}, 'workspace', sidebarOrder())
+  assert.deepEqual(ids(menu().map(item => item.row)), ['done', 'active'])
   data.byId.a.updatedAt = 25
-  const next = runningTimes(data, statuses, running)
-  assert.deepEqual(ids(orderWorkspaces(rows, data, [], {}, next)), ['done', 'active'])
+  assert.deepEqual(ids(orderWorkspaces(rows, data, [], {})), ['active', 'done'])
+  assert.deepEqual(ids(menu().map(item => item.row)), ['active', 'done'])
   assert.equal(data.byId.a.updatedAt, 25)
-  statuses.set('a', { running: false })
-  assert.deepEqual(ids(orderWorkspaces(rows, data, [], {}, runningTimes(data, statuses, next))), ['active', 'done'])
+})
+
+test('工作区会话只在连续运行的区间内保序，保留新加入行和不再运行的行的最新位置', () => {
+  const data = list(...['a', 'b', 'c', 'd'].map(id => session(id, 1, { running: id !== 'c' })))
+  const statuses = new Map()
+  let runs
+  function render(rows) {
+    const order = sidebarOrder({ runs }, runningSessions(data, statuses))
+    runs = order.runs
+    return order.sessions('sessions:project', rows)
+  }
+  assert.deepEqual(render(['a', 'b', 'c', 'd']), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(render(['b', 'd', 'a', 'c']), ['a', 'd', 'b', 'c'])
+  statuses.set('d', { running: false })
+  assert.deepEqual(render(['b', 'd', 'a', 'c']), ['b', 'd', 'a', 'c'])
 })
 
 test('分页外的会话更新时保留前五行，新成员按批追加，顺序一致后取消提示', () => {

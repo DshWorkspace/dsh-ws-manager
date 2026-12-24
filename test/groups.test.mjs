@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { changeGroups, groupDomain, InvalidChange } from '../src/groups.js'
 import { closedRecentSessions, collapsedRows, dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from '../src/group-view.js'
-import { runningTimes, sidebarOrder } from '../src/sidebar-order.js'
+import { runningSessions, sidebarOrder } from '../src/sidebar-order.js'
 import { filterWorkspaces, restoreOnUse } from '../src/workspace-archive.js'
 
 const items = (...keys) => keys.map(key => ({ key, aliases: [], pinned: false }))
@@ -235,7 +235,7 @@ test('智能组起点、关闭后更新、移除与恢复、归档和来源筛�
   const data = { workspaces: [{ workspaceId: 'w', createdAt: new Date(200).toISOString(), sessionIds: ['chat', 'side', 'draft', 'archive'] },
     { workspaceId: 'other', sessionIds: [], lastSessionActivityAt: 100 }],
     list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: ['archive'] } }
-  const drafts = new Set(['draft'])
+  const drafts = new Map([['draft', {}]])
   const render = () => groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, drafts)
   function check(projects, sessions) {
     const view = render()
@@ -259,7 +259,7 @@ test('智能组起点、关闭后更新、移除与恢复、归档和来源筛�
   check(['w'], ['draft', 'chat', 'loose'])
   drafts.clear()
   check(['w'], ['chat', 'loose'])
-  drafts.add('draft')
+  drafts.set('draft', { rank: 80 })
   run({ type: 'dismiss', id: 'sessions', key: 'source:draft', activity: 30 }, 45)
   check(['w'], ['chat', 'loose'])
   byId.draft = { updatedAt: 50 }
@@ -328,7 +328,36 @@ test('浏览期间保持项目和最近会话的位置，追加新成员，移�
   assert.equal(render().order.pending, false)
 })
 
-test('运行中的项目和会话按本轮起点保序，结束后恢复，移除和再次出现使用真实时间', () => {
+test('运行状态先到也能按后续消息越过已结束会话，只有连续运行的会话内部保序', () => {
+  const model = setup()
+  model.run({ type: 'smart', id: 'sessions', shown: true }, 1)
+  const byId = { a: { running: true, updatedAt: 60 }, done: { updatedAt: 50 }, b: { updatedAt: 40 } }
+  const data = { workspaces: [], list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: [] } }
+  const statuses = new Map()
+  let previous
+  function render() {
+    const running = runningSessions(data.list, statuses)
+    previous = sidebarOrder({ runs: previous?.runs }, running)
+    const view = groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, new Map(), previous)
+    return view.recent.map(row => row.id)
+  }
+  assert.deepEqual(render(), ['a', 'done', 'b'])
+  statuses.set('b', { running: true })
+  assert.deepEqual(render(), ['a', 'done', 'b'])
+  byId.b.updatedAt = 70
+  assert.deepEqual(render(), ['b', 'a', 'done'])
+  byId.a.updatedAt = 80
+  assert.deepEqual(render(), ['b', 'a', 'done'])
+  byId.done.updatedAt = 75
+  assert.deepEqual(render(), ['a', 'done', 'b'])
+  byId.b.updatedAt = 90
+  assert.deepEqual(render(), ['b', 'a', 'done'])
+  byId.a.updatedAt = 100
+  statuses.set('a', { running: false })
+  assert.deepEqual(render(), ['a', 'b', 'done'])
+})
+
+test('连续运行的会话按项目归拢，分组、副本、最近项目和移除都用最新活动', () => {
   const model = setup('a', 'b')
   for (const id of ['sessions', 'projects']) model.run({ type: 'smart', id, shown: true }, 1)
   const group = model.run({ type: 'create', parent: null, title: 'Group' })
@@ -339,11 +368,11 @@ test('运行中的项目和会话按本轮起点保序，结束后恢复，移�
     { workspaceId: 'b', title: 'App', sessionIds: ['b'] }],
     list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: [] } }
   const statuses = new Map([['b', { running: true }]])
-  let running
+  let previous
   function render() {
-    running = runningTimes(data.list, statuses, running)
-    const view = groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, new Map(),
-      sidebarOrder(undefined, running))
+    const running = runningSessions(data.list, statuses)
+    previous = sidebarOrder({ runs: previous?.runs }, running)
+    const view = groupView(data, model, { tree: model.tree, order: 'updated', expansion: {} }, new Map(), previous)
     return { ids: view.recent.map(row => row.id), groupTime: view.index.get(group).time,
       projects: view.index.get('projects').children.map(item => item.recent.key),
       b: view.recent.find(item => item.id === 'b')?.recent.activity }
@@ -352,13 +381,13 @@ test('运行中的项目和会话按本轮起点保序，结束后恢复，移�
   assert.deepEqual(start.ids, ['a1', 'a2', 'b', 'done', 'a3'])
   byId.b.updatedAt = 100
   byId.a2.updatedAt = 90
-  assert.deepEqual(render(), { ...start, b: 100 })
+  assert.deepEqual(render(), { ...start, b: 100, groupTime: 100, projects: ['b', 'a'] })
   assert.deepEqual(start.projects, ['a', 'b'])
   assert.equal(start.groupTime, 50)
   model.run({ type: 'dismiss', id: 'sessions', key: 'source:b', activity: 100 }, 101)
   assert.equal(render().b, undefined)
   byId.b.updatedAt = 110
-  assert.deepEqual(render(), { ...start, b: 110 })
+  assert.deepEqual(render(), { ids: ['b', 'a1', 'a2', 'done', 'a3'], b: 110, groupTime: 110, projects: ['b', 'a'] })
   statuses.set('b', { running: false })
   const end = render()
   assert.equal(end.groupTime, 110)

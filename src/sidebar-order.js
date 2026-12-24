@@ -1,20 +1,55 @@
-/** DSH 没有统一的轮次开始时间。只为本轮仍在运行的主会话保留首次看到的活动时间。 */
-export function runningTimes(list, statuses, previous) {
-  const times = new Map()
+/** 与 DSH 行状态一致。运行标记和新消息可能分批到达，不能用状态变化时的旧时间排序。 */
+export function runningSessions(list, statuses) {
+  const running = new Set()
   for (const id of list.ids) {
     const row = list.byId[id]
     if (!row || row.origin === 'side' || row.origin === 'subagent') continue
-    if (!(statuses.get(id)?.running ?? row.running)) continue
-    const time = previous?.get(id) ?? row.updatedAt
-    if (Number.isFinite(time) && time > 0) times.set(id, time)
+    if (statuses.get(id)?.running ?? row.running) running.add(id)
   }
-  return times
+  return running
 }
 
 /** 每次渲染只读取上一次已提交的 ID 顺序。新建分区直接用当前顺序，旧分区保留仍在场的行。 */
-export function sidebarOrder({ sections: previous, blank } = {}, running, replacement) {
+export function sidebarOrder({ sections: previous, blank, runs: priorRuns } = {}, running, replacement) {
   const sections = new Map()
-  const order = { sections, pending: false, keep, running }
+  const runs = new Map()
+  const order = { sections, runs, pending: false, keep, sessions, running }
+
+  // 先按最新时间划段。只有上次和本次都在同一段里的行互相保序，新进入这一段的行占用最新位置。
+  function sessions(key, rows, id, owners) {
+    if (!(running?.size > 1)) return keep(key, rows, id)
+    const prior = priorRuns?.get(key)
+    const ranks = new Map()
+    const identify = id ?? (value => value)
+    let ranked = rows
+    for (let start = 0; start < rows.length;) {
+      if (!running.has(identify(rows[start]))) { start++; continue }
+      let end = start + 1
+      while (end < rows.length && running.has(identify(rows[end]))) end++
+      if (end - start > 1) {
+        let block = rows.slice(start, end)
+        if (prior) {
+          const rank = row => prior.get(identify(row))
+          const slots = Map.groupBy(block.keys(), i => rank(block[i])?.start)
+          for (const [from, indices] of slots) {
+            if (from === undefined || indices.length < 2) continue
+            const held = indices.map(i => block[i]).sort((a, b) => rank(a).index - rank(b).index)
+            indices.forEach((slot, i) => { block[slot] = held[i] })
+          }
+        }
+        // 仅最近会话提供工作区归属。无归属的会话各自独立。
+        if (owners) block = [...Map.groupBy(block, row => owners.get(identify(row)) ?? identify(row)).values()].flat()
+        if (ranked === rows) ranked = rows.slice()
+        block.forEach((row, index) => {
+          ranked[start + index] = row
+          ranks.set(identify(row), { start, index })
+        })
+      }
+      start = end
+    }
+    if (ranks.size) runs.set(key, ranks)
+    return keep(key, ranked, id)
+  }
 
   function keep(key, rows, id, fixed = 0) {
     const ids = id ? rows.map(id) : rows

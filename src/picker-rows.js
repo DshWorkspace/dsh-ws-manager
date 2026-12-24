@@ -20,7 +20,7 @@ export function pickerRows(snapshot, list, preference, original, state, expansio
     return rows
   }
 
-  const sorted = orderWorkspaces(workspaces, list, archivedSessionIds, preference, browsing.running)
+  const sorted = orderWorkspaces(workspaces, list, archivedSessionIds, preference)
   const rows = browsing.keep('picker', sorted, row => row.workspaceId, sorted.filter(row => pins.has(row.workspaceId)).length)
   if (groupBy !== 'workspace-tree') return rows.map(row => workspace(row))
 

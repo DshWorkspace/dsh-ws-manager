@@ -21,9 +21,7 @@ export function closedRecentSessions(group, ids, byId, archived, sessionKey) {
 export function groupView({ workspaces, list, rowState, archivedSessions }, preferences, state, drafts, browsing) {
   const { tree, order, expansion } = state
   const running = browsing?.running
-  const activity = sessionActivity(list, rowState.archivedSessionIds, running)
-  // 排序使用本轮起点。加入、移除及重新出现一律依据最新活动。
-  const live = running?.size ? sessionActivity(list, rowState.archivedSessionIds) : activity
+  const activity = sessionActivity(list, rowState.archivedSessionIds)
   const archived = rowState.archivedFilter === 'only'
   const catalog = new Map()
   for (const row of workspaces) {
@@ -48,21 +46,23 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
       if (node.id === 'projects') {
         for (const [key, { row, item }] of catalog) {
           if (item.archived) continue
-          const time = latestActivity(row, live, false)
-          if (qualifies(node, key, time)) add({ id: 'recent-' + item.id, parent: node.id, kind: 'project', row,
-            time: live === activity ? time : latestActivity(row, activity, false), recent: { id: node.id, key, activity: time } })
+          const time = latestActivity(row, activity, false)
+          if (qualifies(node, key, time)) add({ id: 'recent-' + item.id, parent: node.id, kind: 'project', row, time,
+            recent: { id: node.id, key, activity: time } })
         }
       } else {
-        for (const [id, time] of live) {
+        for (const [id, time] of activity) {
           if (archivedSessions?.has(id)) continue
           const key = preferences.sessionKey(id)
-          if (list.byId[id].blank && !drafts.has(id)) continue
-          if (qualifies(node, key, time)) recent.push({ id, time: activity.get(id),
+          const draft = list.byId[id].blank && drafts?.get(id)
+          if (list.byId[id].blank && !draft) continue
+          // 编辑时间仅决定草稿在最近列表的显示位置，不能改变移除界限和上层分组时间。
+          if (qualifies(node, key, time)) recent.push({ id, time, rank: draft?.rank ?? time,
             recent: { id: node.id, key, activity: time, sessionId: id } })
         }
-        recent.sort((a, b) => b.time - a.time)
-        if (running?.size > 1) recent = groupRunning(recent, running, workspaces)
-        if (browsing) recent = browsing.keep('recent', recent, item => item.id)
+        recent.sort((a, b) => b.rank - a.rank)
+        const owners = running?.size > 1 ? workspaceOwners(workspaces, running) : undefined
+        if (browsing) recent = browsing.sessions('recent', recent, item => item.id, owners)
       }
     } else if (node.kind !== 'group' && !entry) continue
     add({ ...node, archived: entry?.item.archived, row: entry?.row, time: entry?.time })
@@ -108,29 +108,6 @@ function workspaceOwners(workspaces, ids) {
     }
   }
   return owners
-}
-
-/** 非运行会话是分界。每段中按工作区第一次出现的顺序归拢，未分组会话各自独立。 */
-function groupRunning(recent, running, workspaces) {
-  const owners = workspaceOwners(workspaces, running.keys())
-  const groups = new Map()
-  const result = []
-  function flush() {
-    for (const items of groups.values()) result.push(...items)
-    groups.clear()
-  }
-  for (const item of recent) {
-    if (!running.has(item.id)) {
-      flush()
-      result.push(item)
-      continue
-    }
-    const key = owners.get(item.id) ?? item.id
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(item)
-  }
-  flush()
-  return result
 }
 
 /** 只标注原生分区实际显示的会话。 */
