@@ -1,5 +1,5 @@
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 
 export function GroupIcon() {
   return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="1.4">
@@ -58,7 +58,13 @@ function openDialog(groups, action, name = '') {
   groups.patch({ dialog: { action, name, revision: groups.getSnapshot().tree.revision } })
 }
 
-export function GroupDialog({ groups, dialog: { action, name, revision }, t }) {
+/** 从搜索打开时侧栏可能已经卸载，弹窗随页面浮层挂载。 */
+export function GroupDialog({ groups, t }) {
+  const dialog = useSyncExternalStore(groups.subscribe, () => groups.getSnapshot().dialog)
+  return dialog && <GroupForm groups={groups} dialog={dialog} t={t}/>
+}
+
+function GroupForm({ groups, dialog: { action, name, revision }, t }) {
   const [title, setTitle] = useState(name)
   const [saving, setSaving] = useState(false)
   const deleting = action.type === 'delete'

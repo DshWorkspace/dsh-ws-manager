@@ -1,5 +1,5 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { archiveActions, dismissAction, registerGroupMenus, treeActions } from './group-menu.jsx'
+import { archiveActions, dismissAction, GroupDialog, registerGroupMenus, treeActions } from './group-menu.jsx'
 import { groupSubscription } from './group-subscription.js'
 import { restoreOnUse } from './workspace-archive.js'
 import { workspacePreferences } from './preferences.js'
@@ -9,8 +9,11 @@ import { withWorkspacePicker } from './workspace-picker.jsx'
 const sidebar = 'sidebar.workspaces'
 const picker = 'conversation.hero.workspace'
 const locale = 'dsh-ws-manager'
+const workspaceMenu = 'workspace-order.pin'
 const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
+    pinProject: '置顶当前项目', unpinProject: '取消置顶当前项目',
+    moveProject: '移动当前项目到分组', copyProject: '创建当前项目副本到',
     archive: '归档工作区', unarchive: '取消归档工作区', archived: '工作区已归档',
     workspaceFilter: '筛选工作区', activeWorkspaces: '未归档', archivedWorkspaces: '仅已归档', allWorkspaces: '全部',
     noArchivedWorkspaces: '暂无已归档的工作区',
@@ -27,6 +30,8 @@ const labels = {
     emptyProjects: '这里会显示之后有新活动的项目', emptySessions: '这里会显示之后有新活动的会话',
   },
   en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace',
+    pinProject: 'Pin current project', unpinProject: 'Unpin current project',
+    moveProject: 'Move current project to group', copyProject: 'Create copy of current project in',
     archive: 'Archive workspace', unarchive: 'Unarchive workspace', archived: 'Archived workspace',
     workspaceFilter: 'Filter workspaces', activeWorkspaces: 'Active workspaces', archivedWorkspaces: 'Archived workspaces only', allWorkspaces: 'All workspaces',
     noArchivedWorkspaces: 'No archived workspaces yet',
@@ -46,6 +51,23 @@ const labels = {
 
 export const inject = ['slots', 'locale', 'contextMenus', 'workspaces', 'sessions', 'remote']
 
+/** 搜索只登记已有菜单的入口和别名。切换项跟随本次解析的状态，分组路径由原菜单提供。 */
+function registerSearch(ctx, t) {
+  function describe(key, current, ...aliases) {
+    return { currentLabel: t(current), terms: [labels.zh[key], labels.en[key], labels.zh[current], labels.en[current], ...aliases] }
+  }
+  ctx.inject(['searchEverywhere'], scope => scope.effect(() => scope.searchEverywhere.register({
+    id: locale,
+    menus: { workspace: {
+      [workspaceMenu + '/pin']: item => item.icon.key === 'workspace.unpin'
+        ? describe('unpin', 'unpinProject', '取消置顶项目', 'unpin project')
+        : describe('pin', 'pinProject', '置顶项目', 'pin project'),
+      [workspaceMenu + '/move']: () => describe('move', 'moveProject', '移动分组'),
+      [workspaceMenu + '/copy']: () => describe('copyTo', 'copyProject', '创建副本', '复制到分组', 'copy to group'),
+    } },
+  })))
+}
+
 /** 为浏览器侧栏及工作区菜单共享同一份偏好，不写入会话置顶或工作区登记表。 */
 export async function apply(ctx) {
   await ctx.remote.$mount(groupSubscription)
@@ -55,19 +77,24 @@ export async function apply(ctx) {
   const { toggle, groups } = preferences
   restoreOnUse(ctx, preferences)
   registerGroupMenus(ctx, groups, t)
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: locale, locale, inject: () => ({ groups }),
+  }, GroupDialog))
   ctx.effect(() => ctx.contextMenus.register({
-    id: 'workspace-order.pin', target: 'workspace', order: 50,
+    id: workspaceMenu, target: 'workspace', order: 50,
     observe: () => [preferences, groups, ctx.locale],
     resolve({ workspaceId, treeNode, recent, selection }) {
       const id = treeNode ?? preferences.original(workspaceId)?.id
       const archive = id ? archiveActions(groups, selection ?? [id], t) : []
       if (recent) return [dismissAction(groups, recent, t), ...archive]
-      if (treeNode) return [...treeActions(groups, treeNode, t, selection), ...archive]
+      // 没有指定树中位置的入口只操作原行，不借用侧栏多选。
+      if (treeNode || groups.getSnapshot().grouped) return [...treeActions(groups, id, t, selection), ...archive]
       const pinned = preferences.getSnapshot().pinned.includes(workspaceId)
       return [{ id: 'pin', label: t(pinned ? 'unpin' : 'pin'), icon: { key: pinned ? 'workspace.unpin' : 'workspace.pin' },
         run: () => toggle(workspaceId) }, ...archive]
     },
   }))
+  registerSearch(ctx, t)
   // 两个原生入口独立注册。选择器只读侧栏的视图实例，侧栏收起时也能取得分组方式。
   const expansion = createSnapshotStore({})
   const entryOf = name => ctx.slots.entries(name).find(item => item.locale === 'workspace')

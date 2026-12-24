@@ -1,6 +1,6 @@
 import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from './group-view.js'
-import { archiveActions, GroupDialog } from './group-menu.jsx'
+import { archiveActions } from './group-menu.jsx'
 import { CopyMark, GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
 import { recentSessionList, useRecentDrafts } from './recent-drafts.jsx'
 import { useSidebarOrder } from './sidebar-browsing.jsx'
@@ -25,7 +25,7 @@ function useSelection(groups, multi, visible) {
   }, [groups, multi])
   useEffect(() => () => {
     cancelHold.current?.()
-    groups.patch({ multi: false, dialog: null })
+    groups.patch({ multi: false })
   }, [groups])
   function select(id, range) {
     if (!multi) groups.patch({ multi: true })
@@ -169,7 +169,7 @@ function useRecentSection(Tree, native, recent, current) {
 export function GroupTree({ Tree, native: props, preferences, state, t, sessions }) {
   const { groups } = preferences
   const locale = preferences.locale.getSnapshot()
-  const { expansion, multi, dialog, reveal } = state
+  const { expansion, multi, reveal } = state
   const { native, browsing, current, marker: sidebarMarker } = useSidebarOrder(props, preferences, state.order)
   const onlyArchived = native.rowState.archivedFilter === 'only' || state.workspaceFilter === 'only'
   const drafts = useRecentDrafts(sessions, native.list, current, !onlyArchived
@@ -177,8 +177,10 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
   const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, drafts, browsing)
   const container = useRef(null)
   const { expand } = groups
+  // 两次调用原生树都只生成展示行。向目录读取方保留筛选、排序后的真实工作区和会话。
+  const source = { ...native, sidebarSource: native }
   const tree = Tree({
-    ...native,
+    ...source,
     nestWorkspaces: false, workspaces: projected, groupExpansion: expansion,
     setGroupExpanded: (id, expanded) => expand(id, expanded, false),
     setSessionOrder: (id, order) => native.setSessionOrder(accounts.get(id)?.workspaceId ?? id, order),
@@ -188,7 +190,7 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
   const byId = new Map(sections.map(section => [section.key, section]))
   const visible = visibleNodes(roots, byId, onlyArchived)
   const showRecent = visible.some(item => item.id === 'sessions' && item.open)
-  const [recentSection, recentReset] = useRecentSection(Tree, native, showRecent ? recent : [], current)
+  const [recentSection, recentReset] = useRecentSection(Tree, source, showRecent ? recent : [], current)
   const { ids, select, hold } = useSelection(groups, multi, visible)
   const { marker, handlers } = useTreeDrag(visible, groups, state)
   const rowKeys = []
@@ -286,6 +288,5 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
     {multi && <SelectionBar groups={groups} ids={ids} t={t}/>}
     {cloneElement(tree, {}, cloneElement(list, { rowKeys, resetKey }, rows.length ? rows : empty))}
     {marker && <div className="wo-root" data-edge={marker.marker === 'root' ? 'inside' : undefined} {...handlers()}>{t('dropRoot')}</div>}
-    {dialog && <GroupDialog dialog={dialog} groups={groups} t={t}/>}
   </div>
 }
