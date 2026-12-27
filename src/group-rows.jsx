@@ -1,5 +1,5 @@
-import { IconCloseOutlineRegular, IconPlusOutlineRegular, IconTriangleRightFillRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import { cloneElement, memo, useId } from 'react'
+import { IconCloseOutlineRegular, IconPlusOutlineRegular, IconTriangleRightFillRegular, relativeTime, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { cloneElement, memo, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
 import { DraftTitle } from './recent-drafts.jsx'
@@ -89,27 +89,61 @@ export function GroupHeader({ item, native, groups, toggle, t }) {
   </div>
 }
 
-// 原生树每次派生都会重建 group、会话数组和拖动回调。标题只依赖行信息及仍由原生处理的操作。
-function sameHeader(before, after) {
-  const { header, item } = before
-  const next = after.header
-  if (header.type !== next.type || before.locale !== after.locale || before.t !== after.t
-    || before.groups !== after.groups || before.selection !== after.selection
-    || item.id !== after.item.id || item.kind !== after.item.kind || item.pinned !== after.item.pinned
-    || item.archived !== after.item.archived
-    || item.row.workspaceId !== after.item.row.workspaceId || item.row.preview !== after.item.row.preview
-    || item.recent?.key !== after.item.recent?.key
-    || item.recent?.activity !== after.item.recent?.activity) return false
+function sameFields(a, b) {
+  return a === b || (a && b && Object.keys(a).length === Object.keys(b).length
+    && Object.keys(b).every(key => Object.hasOwn(a, key) && Object.is(a[key], b[key])))
+}
+
+// 原生树每次派生都重建拖动回调。显示可以复用，事件必须交给最近一次提交的树，
+// 否则 dragend 会读到拖动开始前的落点或顺序。
+function useRowDrag(drag) {
+  const current = useRef(drag)
+  useLayoutEffect(() => { current.current = drag }, [drag])
+  const events = useMemo(() => ({
+    start: () => current.current.start(),
+    end: (...args) => current.current.end(...args),
+    hover: half => current.current.hover(half),
+    drop: half => current.current.drop(half),
+  }), [])
+  if (!drag) return drag
+  return drag.hover ? { ...drag, ...events } : { ...drag, start: events.start, end: events.end }
+}
+
+// 标题不读取会话数组。普通目录展开时需要最新父级关系，才能正确清理子树的分页状态。
+function sameHeaderProps(header, next, grouped) {
+  if (header.type !== next.type || header.key !== next.key) return false
   const a = header.props
   const b = next.props
   if (Object.keys(a).length !== Object.keys(b).length || Object.keys(a.group).length !== Object.keys(b.group).length) return false
-  // 逻辑树不使用原生的嵌套、工作区拖动或折叠回调。只有打开的行能清除自己的“显示更多”。
   for (const key of Object.keys(b)) {
-    if (key === 'group' || key === 'parents' || key === 'drag' || key === 'setGroupExpanded') continue
+    if (key === 'group' || key === 'drag') continue
+    if (key === 'parents' && (grouped || !b.group.expanded)) continue
+    if (key === 'setGroupExpanded' && grouped) continue
     if (key === 'dropWatermarks' && !b.group.expanded) continue
     if (a[key] !== b[key]) return false
   }
   return Object.keys(b.group).every(key => key === 'sessions' || a.group[key] === b.group[key])
+}
+
+const NativeHeader = memo(function NativeHeader({ header, drag }) {
+  return cloneElement(header, { drag })
+}, (a, b) => a.locale === b.locale && sameFields(a.drag, b.drag) && sameHeaderProps(a.header, b.header, false))
+
+export function OrderedHeader({ header, locale }) {
+  const drag = useRowDrag(header.props.drag)
+  return <NativeHeader header={header} drag={drag} locale={locale}/>
+}
+
+function sameHeader(before, after) {
+  const { item } = before
+  return before.locale === after.locale && before.t === after.t
+    && before.groups === after.groups && before.selection === after.selection
+    && item.id === after.item.id && item.kind === after.item.kind && item.pinned === after.item.pinned
+    && item.archived === after.item.archived
+    && item.row.workspaceId === after.item.row.workspaceId && item.row.preview === after.item.row.preview
+    && item.recent?.key === after.item.recent?.key
+    && item.recent?.activity === after.item.recent?.activity
+    && sameHeaderProps(before.header, after.header, true)
 }
 
 export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, groups, selection, t }) {
@@ -143,8 +177,31 @@ function WorkspaceLabel({ workspace: { workspaceId, title }, native: { useWorksp
   </span>
 }
 
+function sameSession(a, b) {
+  if (a.rowKey !== b.rowKey || a.locale !== b.locale || a.t !== b.t || a.groups !== b.groups
+    || a.draft !== b.draft || !sameFields(a.recent, b.recent) || !sameFields(a.workspace, b.workspace)
+    || a.element.type !== b.element.type || a.element.key !== b.element.key || !sameFields(a.drag, b.drag)) return false
+  if (b.workspace && (a.native.useWorkspaceAccess !== b.native.useWorkspaceAccess
+    || a.native.startSession !== b.native.startSession || a.native.t !== b.native.t)) return false
+  const prev = a.element.props
+  const next = b.element.props
+  if (next.onReveal || !sameFields(prev.node, next.node) || Object.keys(prev).length !== Object.keys(next).length) return false
+  for (const key of Object.keys(next)) {
+    if (key === 'node' || key === 'drag' || prev[key] === next[key]) continue
+    // 行尾和悬浮卡共用相对时间，只在实际显示单位或数值变化时更新。
+    if (key === 'now' && sameFields(relativeTime(prev.node.updatedAt, prev.now), relativeTime(next.node.updatedAt, next.now))) continue
+    return false
+  }
+  return true
+}
+
+export function SessionRow(props) {
+  const drag = useRowDrag(props.recent ? undefined : props.element.props.drag)
+  return <SessionContent {...props} drag={drag}/>
+}
+
 /** 原生 SessionNodeItem 负责状态、菜单、快捷操作和权限。动画键单独带位置，不改会话 ID。 */
-export function SessionRow({ element, rowKey, recent, draft, workspace, native, groups, t }) {
+const SessionContent = memo(function SessionContent({ element, rowKey, recent, draft, workspace, native, groups, t, drag }) {
   const props = element.props
   // 草稿的原生菜单目标为空，仍由同一次 getTriggerProps 绑定移除动作、键盘事件和 opener。
   const action = recent && dismissAction(groups, recent, t)
@@ -152,7 +209,6 @@ export function SessionRow({ element, rowKey, recent, draft, workspace, native, 
   const label = workspace?.position === 'continuation' ? undefined : workspace
   const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }), dismiss, action.run, label) : {}
   if (recent) {
-    extra.drag = undefined
     // 原生行内快捷操作和右键菜单分别注册。最近会话仍可归档，不能置顶或拖动。
     extra.renderSlot = (name, owner, options) => props.renderSlot(name, owner,
       name === 'sidebar.workspaces.session.row.action' ? { only: 'archive' } : options)
@@ -162,7 +218,7 @@ export function SessionRow({ element, rowKey, recent, draft, workspace, native, 
     extra.t = (key, options) => key === 'session.new'
       ? <DraftTitle input={draft} t={t} empty={props.t(key)}/> : props.t(key, options)
   }
-  const card = element.type({ ...props, ...extra })
+  const card = element.type({ ...props, ...extra, drag })
   const anchor = card.props.anchor
   const attributes = { 'data-row-key': rowKey }
   if (recent) Object.assign(attributes, { draggable: false, onDragStart: undefined })
@@ -178,4 +234,4 @@ export function SessionRow({ element, rowKey, recent, draft, workspace, native, 
     </>
   }
   return cloneElement(card, { anchor: cloneElement(anchor, attributes) })
-}
+}, sameSession)

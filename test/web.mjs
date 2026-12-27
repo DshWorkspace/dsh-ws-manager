@@ -258,6 +258,9 @@ async function testStability(url, button) {
     await send('Other', 1)
     await first('Other')
     assert.equal(await recent.first().getAttribute('data-row-key'), 'session:recent:' + ids.get('Other'))
+    const otherSession = page.locator(`[data-row-key="session:recent:${ids.get('Other')}"]`)
+    const running = otherSession.getByText('Running', { exact: true })
+    await running.waitFor({ state: 'attached' })
     assert.equal(await recent.count(), 5, '续发会话升到首位后应收回自动展开的旧行')
     const more = page.locator('[data-row-key="overflow:recent"]')
     await more.click()
@@ -284,6 +287,9 @@ async function testStability(url, button) {
     assert.equal(await recent.count(), 5)
     reply.resolve()
     await main.getByText('Order verified.', { exact: true }).nth(1).waitFor()
+    // 另一会话的回复、分页和选择变化之后，原行仍要收到运行结束通知。
+    await running.waitFor({ state: 'detached' })
+    await otherSession.waitFor()
     await writer.close()
     console.log('旧草稿编辑后切走仍在首页，重新打开不改变编辑时间，续发旧会话提前并收回多余自动展开通过')
     return

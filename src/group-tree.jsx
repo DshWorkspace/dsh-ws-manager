@@ -245,7 +245,7 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
     const children = ordered.map((element, i) => {
       const rowKey = 'session:' + section.key + ':' + element.key
       rowKeys.push(rowKey)
-      return <SessionRow key={rowKey} element={element} rowKey={rowKey} recent={details && recent[details.get(element.key)].recent}
+      return <SessionRow key={rowKey} locale={locale} element={element} rowKey={rowKey} recent={details && recent[details.get(element.key)].recent}
         draft={details && drafts.get(element.key)?.input} workspace={labels?.[i]} native={native} groups={groups} t={t}/>
     })
     const content = details && !details.size ? <div className="wo-empty">{t('emptySessions')}</div> : children

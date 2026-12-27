@@ -1,7 +1,8 @@
 import { Button, IconRefreshOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import { cloneElement, createElement, isValidElement, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { cloneElement, createElement, isValidElement, useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { ArchiveSearch } from './archive-search.jsx'
 import { groupMenu } from './group-menu.jsx'
+import { OrderedHeader } from './group-rows.jsx'
 import { GroupStatus, GroupTree } from './group-tree.jsx'
 import styles from './groups.css'
 import { workspaceOrderMenu } from './menu.js'
@@ -32,7 +33,7 @@ function adapt(node, replace) {
 
 // 原生 SessionTree 按输入顺序确定重复路径的父级，并以来源的下一行作为拖放锚点。
 // 等它完成分组再移动整个分区，同时让 AnimatedRows 的键顺序与屏幕上的行一致。
-function orderTree(tree, orderSiblings, afterDrop) {
+function orderTree(tree, locale, orderSiblings, afterDrop) {
   const rowKeys = []
   const parents = new Map()
   function siblings(sections, parent) {
@@ -47,10 +48,8 @@ function orderTree(tree, orderSiblings, afterDrop) {
           afterDrop(event, section.key, parents)
         } })
       }
-      if (nested) {
-        const children = cloneElement(nested, {}, siblings(nested.props.children, section.key))
-        section = cloneElement(section, {}, header, children, sessions, overflow)
-      }
+      const children = nested && cloneElement(nested, {}, siblings(nested.props.children, section.key))
+      section = cloneElement(section, {}, <OrderedHeader header={header} locale={locale}/>, children, sessions, overflow)
       for (const session of sessions) rowKeys.push('session:' + session.key)
       if (overflow) rowKeys.push(overflow.props['data-row-key'])
       return section
@@ -170,6 +169,18 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
       return rows === workspaces ? null : new Map(rows.map(({ workspaceId }, index) => [workspaceId, index]))
     }, [workspaces, list, rowState.archivedSessionIds, preference])
     const pins = useMemo(() => new Set(preference.pinned), [preference.pinned])
+    const locale = preferences.locale.getSnapshot()
+    const renderActions = useCallback((name, options) => {
+      const button = renderFactorySlot(name, options)
+      if (!button || name !== 'contextMenu.button' || options.target?.kind !== 'workspace') return button
+      const { workspaceId } = options.target.value
+      const pinned = pins.has(workspaceId)
+      return <>
+        <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')} toggle={() => toggle(workspaceId)}
+          archiveLabel={preference.archived.has(workspaceId) && t('archived')}/>
+        {button}
+      </>
+    }, [renderFactorySlot, pins, preference.archived])
     let saving = false
     const tree = Tree({
       ...props,
@@ -179,28 +190,18 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
         const saved = await insertWorkspaceBefore(id, before)
         if (saved !== false && !pins.has(id)) setOrderBy('manual')
       },
-      renderFactorySlot(name, options) {
-        const native = renderFactorySlot(name, options)
-        if (!native || name !== 'contextMenu.button' || options.target?.kind !== 'workspace') return native
-        const { workspaceId } = options.target.value
-        const pinned = pins.has(workspaceId)
-        return <>
-          <WorkspacePin pinned={pinned} label={t(pinned ? 'unpin' : 'pin')} toggle={() => toggle(workspaceId)}
-            archiveLabel={preference.archived.has(workspaceId) && t('archived')}/>
-          {native}
-        </>
-      },
+      renderFactorySlot: renderActions,
     })
-    if (!ranks) return <>{marker}{tree}</>
     // 路径树只比较同级。子项的时间超过其父级时，屏幕顺序未变就不提示更新。
     function orderSiblings(sections, parent) {
+      if (!ranks) return sections
       const rank = section => ranks.get(section.key) ?? Infinity
       const sorted = sections.toSorted((a, b) => rank(a) - rank(b))
       if (preference.orderBy === 'manual') return sorted
       const fixed = sorted.filter(section => pins.has(section.key)).length
       return browsing.keep('workspaces:' + parent, sorted, section => section.key, fixed)
     }
-    const ordered = orderTree(tree, orderSiblings, (event, target, parents) => {
+    const ordered = orderTree(tree, locale, orderSiblings, (event, target, parents) => {
       // 若用户拖回来源中已有的相邻位置，原生会跳过写入。只在实际同级落点恢复手动显示。
       if (saving || preference.orderBy === 'manual') return
       const id = event.dataTransfer.getData('text/plain')
