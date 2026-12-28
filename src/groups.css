@@ -207,7 +207,9 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 /* 分区共用原生侧栏滚动区域。仅当前分区的标题吸顶，滚动长列表时仍可直接折叠。 */
 .wo-layout { min-width: 0; }
 .wo-layout svg { flex: none; }
+/* 布局按钮有 4px 内边距，DSH 标题向左偏移 1px。手柄放在同一条文字起点之前。 */
 .wo-section-heading {
+  --wo-title-inset: calc(var(--dsh-sidebar-row-padding) + 3px);
   display: flex;
   align-items: center;
   gap: var(--dsh-sidebar-label-gap);
@@ -224,7 +226,7 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
   min-width: 0;
   height: 34px;
   padding: 0;
-  padding-inline-start: var(--dsh-sidebar-row-padding);
+  margin-inline-start: var(--wo-title-inset);
   gap: var(--dsh-sidebar-label-gap);
   font: inherit;
   font-size: 13px;
@@ -235,7 +237,6 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
   border-radius: var(--dsw-radius-md);
   cursor: pointer;
 }
-.wo-section-grip + .wo-section-toggle { padding-inline-start: 0; }
 .wo-section-toggle > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .wo-section-toggle > svg { flex: none; }
 .wo-section-toggle:hover { color: var(--dsw-alias-label-primary); }
@@ -244,17 +245,21 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 [data-wo-section] [data-row-key] { scroll-margin-top: 34px; }
 [data-wo-section]:not(:last-child) [role=tree] { padding-bottom: 6px; }
 
-/* 两端沿用工作区设置按钮的尺寸，手柄显隐和计数变化不挪动标题或菜单。 */
+/* 操作列沿用工作区设置按钮的尺寸，计数变化不挪动标题或菜单。 */
 .wo-section-actions { display: inline-flex; }
 .wo-section-actions,
-.wo-section-actions button,
-.wo-section-heading .wo-section-grip {
+.wo-section-actions button {
   flex: none;
   width: 28px;
   padding: 0;
 }
 .wo-section-actions button { color: var(--dsw-alias-label-secondary); }
 .wo-section-heading .wo-section-grip {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--dsh-sidebar-paint-inset));
+  width: calc(var(--wo-title-inset) + var(--dsh-sidebar-paint-inset));
+  padding: 0;
+  outline-offset: -2px;
   color: inherit;
   cursor: grab;
   touch-action: none;
@@ -267,4 +272,9 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 @media (hover: hover) {
   .wo-section-heading:not(:hover, [data-dragging]) .wo-section-grip { opacity: 0; }
   html[data-input-modality=keyboard] .wo-section-grip:focus { opacity: 1; }
+}
+/* 触屏手柄常显，给它留出 24px 的点按宽度。 */
+@media (hover: none) {
+  .wo-layout-separate { margin-inline-start: var(--dsh-sidebar-label-gap); }
+  .wo-section-heading { --wo-title-inset: calc(var(--dsh-sidebar-row-padding) + 3px + var(--dsh-sidebar-label-gap)); }
 }

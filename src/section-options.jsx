@@ -37,7 +37,8 @@ export function LayoutMenu({ preferences, separate, t }) {
   const [open, setOpen] = useState(false)
   useMenuBrowsing(open, viewMenu)
   const selected = separate ? 'separate' : 'workspaces'
-  return <Menu open={open} onClose={() => setOpen(false)} portal dense selectedId={selected} className="wo-layout"
+  return <Menu open={open} onClose={() => setOpen(false)} portal dense selectedId={selected}
+    className={separate ? 'wo-layout wo-layout-separate' : 'wo-layout'}
     items={['workspaces', 'separate'].map(id => ({ id, label: t(id) }))}
     onSelect={id => {
       setOpen(false)

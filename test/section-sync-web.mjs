@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 // 使用真实 Pulse 折叠计数测量标题。无菜单的分区也要给计数留出同一列。
 async function checkSectionHeadings(page, area) {
   const headings = area.locator('.wo-section-heading')
+  const layoutLeft = await page.locator('[data-sidebar-workspace-header] .wo-layout button > span')
+    .evaluate(el => el.getBoundingClientRect().left)
   const metrics = (dual = false) => headings.evaluateAll((rows, dual) => rows.map(row => {
     const count = row.querySelector('[data-dsh-workspace-pulse=running]')
     // 在实际运行计数旁临时放入三位数未读徽标，检查窄列下的剩余空间。
@@ -23,8 +25,9 @@ async function checkSectionHeadings(page, area) {
     }
     const result = {
       id: row.closest('[data-wo-section]').dataset.woSection, grip: center(grip),
-      gripEnd: grip.getBoundingClientRect().right - rect.x, opacity: getComputedStyle(grip).opacity,
-      label: toggle.querySelector('span').getBoundingClientRect().left - rect.left,
+      gripEnd: grip.getBoundingClientRect().right, opacity: getComputedStyle(grip).opacity,
+      label: toggle.querySelector('span').getBoundingClientRect().left,
+      gripStart: grip.getBoundingClientRect().left - row.closest('[data-sidebar-list-area]').getBoundingClientRect().left,
       arrowEnd: toggle.querySelector('svg').getBoundingClientRect().right - rect.left,
       action: action && center(action), actionStart: action && action.getBoundingClientRect().left - rect.left,
       badge: [(unread || count).getBoundingClientRect().left - rect.left, count.getBoundingClientRect().right - rect.left],
@@ -41,7 +44,8 @@ async function checkSectionHeadings(page, area) {
     const settings = rows.find(row => row.id === 'workspaces')
     for (const row of rows) {
       assert.equal(row.opacity, '0', row.id + ' 鼠标移出后手柄应隐藏')
-      assert.ok(row.gripEnd <= row.label, row.id + ' 手柄点击区必须在文字左侧')
+      assert.equal(row.label, layoutLeft, row.id + ' 标题应与布局名称左对齐')
+      assert.ok(row.gripStart >= 0 && row.gripEnd <= row.label, row.id + ' 手柄点击区必须完全落在文字左侧留白内')
       assert.deepEqual(row.grip, idle[0].grip)
       assert.equal(row.label, idle[0].label)
       assert.deepEqual(row.badge, rows[0].badge)

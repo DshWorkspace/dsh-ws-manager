@@ -350,6 +350,15 @@ async function touchPriority(page, errors) {
   mobile.on('pageerror', error => errors.push(error.stack ?? error.message))
   await mobile.goto(page.url())
   await mobile.locator('[data-sidebar-opener]').tap()
+  const heading = mobile.locator('[data-wo-section=allSessions] .wo-section-heading')
+  // 等抽屉滑入后在同一帧比较两个标题，避免读到不同的动画位置。
+  await heading.scrollIntoViewIfNeeded()
+  const [title, handle, label] = await heading.evaluate(row => [
+    document.querySelector('[data-sidebar-workspace-header] .wo-layout button > span'),
+    row.querySelector('.wo-section-grip'), row.querySelector('.wo-section-toggle > span'),
+  ].map(el => el.getBoundingClientRect().toJSON()))
+  assert.equal(label.left, title.left, '触屏布局的分区标题也应和顶部布局名称对齐')
+  assert.ok(handle.width >= 24 && handle.right <= label.left, '触屏手柄应便于点按且不覆盖文字')
   const options = mobile.getByRole('button', { name: 'All sessions options', exact: true })
   const menu = name => mobile.getByRole('menuitem', { name, exact: true })
   for (const [current, next] of [['Auto', 'Always'], ['Always', 'Never'], ['Never', 'Auto']]) {
