@@ -113,7 +113,7 @@ try {
     if (line.startsWith('dsh web: ')) { url = line.slice('dsh web: '.length); break }
   }
   assert.ok(url, 'DSH 未启动')
-  browser = process.env.FIREFOX_BIN && process.argv.includes('--subscriptions')
+  browser = process.env.FIREFOX_BIN && (process.argv.includes('--subscriptions') || process.argv.includes('--section-sync'))
     ? await firefox.launch({ executablePath: process.env.FIREFOX_BIN, env, headless: true })
     : await chromium.launch({ executablePath: process.env.CHROMIUM_BIN, env, headless: true })
   const context = await browser.newContext({ viewport: { width: 1400, height: 960 }, locale: 'en-US' })

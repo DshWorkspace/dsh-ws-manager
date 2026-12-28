@@ -210,20 +210,22 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 .wo-section-heading {
   display: flex;
   align-items: center;
+  gap: var(--dsh-sidebar-label-gap);
   position: sticky;
   top: 0;
   z-index: 2;
   background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-tertiary);
 }
-.wo-section-heading > button:first-child {
+.wo-section-toggle {
   display: flex;
   align-items: center;
   flex: 1;
   min-width: 0;
   height: 34px;
-  padding: 0 var(--dsh-sidebar-row-padding);
-  gap: 6px;
+  padding: 0;
+  padding-inline-start: var(--dsh-sidebar-row-padding);
+  gap: var(--dsh-sidebar-label-gap);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
@@ -233,26 +235,36 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
   border-radius: var(--dsw-radius-md);
   cursor: pointer;
 }
-.wo-section-heading > button:first-child:hover { color: var(--dsw-alias-label-primary); }
-.wo-section-heading > button[aria-expanded=true] svg { transform: rotate(90deg); }
+.wo-section-grip + .wo-section-toggle { padding-inline-start: 0; }
+.wo-section-toggle > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.wo-section-toggle > svg { flex: none; }
+.wo-section-toggle:hover { color: var(--dsw-alias-label-primary); }
+.wo-section-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
 [data-wo-section] .wo-selection { top: 34px; }
 [data-wo-section] [data-row-key] { scroll-margin-top: 34px; }
 [data-wo-section]:not(:last-child) [role=tree] { padding-bottom: 6px; }
 
+/* 两端沿用工作区设置按钮的尺寸，手柄显隐和计数变化不挪动标题或菜单。 */
+.wo-section-actions { display: inline-flex; }
+.wo-section-actions,
+.wo-section-actions button,
 .wo-section-heading .wo-section-grip {
   flex: none;
   width: 28px;
   padding: 0;
+}
+.wo-section-actions button { color: var(--dsw-alias-label-secondary); }
+.wo-section-heading .wo-section-grip {
   color: inherit;
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
-.wo-section-heading .wo-section-grip:last-child { margin-inline-end: 28px; }
 .wo-section-heading[data-dragging] { color: var(--wo-accent); }
 .wo-section-heading[data-dragging] .wo-section-grip { cursor: grabbing; }
 .wo-section-heading[data-drop-target=before] { box-shadow: inset 0 2px var(--wo-accent); }
 .wo-section-heading[data-drop-target=after] { box-shadow: inset 0 -2px var(--wo-accent); }
 @media (hover: hover) {
-  .wo-section-heading:not(:hover, :focus-within, [data-dragging]) .wo-section-grip { opacity: 0; }
+  .wo-section-heading:not(:hover, [data-dragging]) .wo-section-grip { opacity: 0; }
+  html[data-input-modality=keyboard] .wo-section-grip:focus { opacity: 1; }
 }

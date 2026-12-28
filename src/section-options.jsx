@@ -68,24 +68,27 @@ export function SidebarSection({ id, visible, preferences, t, options, native, c
   useMenuBrowsing(open, viewMenu)
   return <section data-wo-section={id} aria-label={name}>
     <div className="wo-section-heading" role="treeitem" aria-expanded={!collapsed} data-row-key={'group:section:' + id}>
-      <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(layout, id, !collapsed)}>
-        {name}<IconChevronRightOutlineRegular size={14}/>
-      </button>
       {visible.length > 1 && <SectionHandle id={id} visible={visible} layout={layout} label={t('moveSection', { name })}/>}
-      {options}
-      {menu && <Menu portal dense align="end" open={open} onClose={() => setOpen(false)}
-        items={all ? [...['updated', 'manual'].map(id => ({ id, label: native.t('orderBy.' + id) })),
-          priorityOption(layout.getSnapshot(), 'allSessions', t)]
-          : [{ id: 'type', type: 'label', text: t('pinTypes') }, ...pinChoices.map(id => ({ id, label: t(id) }))]}
-        selectedId={all ? flat.getSnapshot().order : layout.getSnapshot().pins}
-        onSelect={value => {
-          setOpen(false)
-          if (selectPriority(layout, value)) return
-          if (all) flat.update(state => { state.order = value })
-          else layout.update(state => { state.pins = value })
-        }}
-        anchor={<Button size="sm" aria-label={t('sectionOptions', { name })} onClick={() => setOpen(!open)}
-          icon={<IconEllipsisOutlineRegular/>}/>}/>}
+      <button className="wo-section-toggle" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(layout, id, !collapsed)}>
+        <span>{name}</span><IconChevronRightOutlineRegular size={14}/>
+      </button>
+      {/* Pulse 在最后一个元素之前插入计数。没有菜单的分区也保留这一列。 */}
+      <span className="wo-section-actions">
+        {options}
+        {menu && <Menu portal dense align="end" open={open} onClose={() => setOpen(false)}
+          items={all ? [...['updated', 'manual'].map(id => ({ id, label: native.t('orderBy.' + id) })),
+            priorityOption(layout.getSnapshot(), 'allSessions', t)]
+            : [{ id: 'type', type: 'label', text: t('pinTypes') }, ...pinChoices.map(id => ({ id, label: t(id) }))]}
+          selectedId={all ? flat.getSnapshot().order : layout.getSnapshot().pins}
+          onSelect={value => {
+            setOpen(false)
+            if (selectPriority(layout, value)) return
+            if (all) flat.update(state => { state.order = value })
+            else layout.update(state => { state.pins = value })
+          }}
+          anchor={<Button size="sm" aria-label={t('sectionOptions', { name })} onClick={() => setOpen(!open)}
+            icon={<IconEllipsisOutlineRegular/>}/>}/>}
+      </span>
     </div>
     {!collapsed && children}
   </section>

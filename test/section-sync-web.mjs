@@ -1,5 +1,78 @@
 import assert from 'node:assert/strict'
 
+// 使用真实 Pulse 折叠计数测量标题。无菜单的分区也要给计数留出同一列。
+async function checkSectionHeadings(page, area) {
+  const headings = area.locator('.wo-section-heading')
+  const metrics = (dual = false) => headings.evaluateAll((rows, dual) => rows.map(row => {
+    const count = row.querySelector('[data-dsh-workspace-pulse=running]')
+    // 在实际运行计数旁临时放入三位数未读徽标，检查窄列下的剩余空间。
+    const unread = dual && count.cloneNode(false)
+    if (dual) {
+      unread.dataset.dshWorkspacePulse = 'unread'
+      unread.textContent = '103'
+      count.before(unread)
+      row.style.maxInlineSize = '240px'
+    }
+    const rect = row.getBoundingClientRect()
+    const grip = row.querySelector('.wo-section-grip')
+    const toggle = row.querySelector(':scope > button[aria-expanded]')
+    const action = [...row.querySelectorAll('button')].find(el => el !== toggle && el !== grip)
+    const center = el => {
+      const icon = el.querySelector('svg').getBoundingClientRect()
+      return [icon.x + icon.width / 2 - rect.x, icon.y + icon.height / 2 - rect.y]
+    }
+    const result = {
+      id: row.closest('[data-wo-section]').dataset.woSection, grip: center(grip),
+      gripEnd: grip.getBoundingClientRect().right - rect.x, opacity: getComputedStyle(grip).opacity,
+      label: toggle.querySelector('span').getBoundingClientRect().left - rect.left,
+      arrowEnd: toggle.querySelector('svg').getBoundingClientRect().right - rect.left,
+      action: action && center(action), actionStart: action && action.getBoundingClientRect().left - rect.left,
+      badge: [(unread || count).getBoundingClientRect().left - rect.left, count.getBoundingClientRect().right - rect.left],
+    }
+    if (dual) {
+      unread.remove()
+      row.style.removeProperty('max-inline-size')
+    }
+    return result
+  }), dual)
+  const idle = await metrics()
+  assert.equal(idle.length, 5)
+  for (const rows of [idle, await metrics(true)]) {
+    const settings = rows.find(row => row.id === 'workspaces')
+    for (const row of rows) {
+      assert.equal(row.opacity, '0', row.id + ' 鼠标移出后手柄应隐藏')
+      assert.ok(row.gripEnd <= row.label, row.id + ' 手柄点击区必须在文字左侧')
+      assert.deepEqual(row.grip, idle[0].grip)
+      assert.equal(row.label, idle[0].label)
+      assert.deepEqual(row.badge, rows[0].badge)
+      assert.ok(row.arrowEnd < row.badge[0] && row.badge[1] < settings.actionStart)
+      if (row.action) assert.deepEqual(row.action, settings.action, row.id + ' 操作图标中心应与设置对齐')
+    }
+  }
+  for (const [i, row] of idle.entries()) {
+    const grip = headings.nth(i).locator('.wo-section-grip')
+    await grip.hover()
+    const hovered = (await metrics())[i]
+    assert.equal(hovered.opacity, '1')
+    assert.deepEqual(hovered.grip, row.grip)
+    assert.equal(hovered.label, row.label)
+    await grip.click()
+    await page.mouse.move(840, 400)
+    assert.equal(await grip.evaluate(el => getComputedStyle(el).opacity), '0', '鼠标焦点不应留下手柄')
+  }
+  await area.getByRole('button', { name: 'All sessions options' }).click()
+  await page.mouse.move(840, 400)
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await metrics(), idle, '菜单关闭后返回按钮的焦点不应显示手柄')
+  await headings.first().locator(':scope > button[aria-expanded]').focus()
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await headings.first().locator('.wo-section-grip').evaluate(el =>
+    el === document.activeElement && getComputedStyle(el).opacity === '1'))
+  await page.keyboard.press('Tab')
+  assert.deepEqual(await metrics(), idle)
+  console.log('五个分区的手柄、标题、双计数及菜单对齐，鼠标移出和键盘聚焦通过')
+}
+
 /** 同一批成员经过选择器、分组拖放和 Pulse，不应因入口不同而改变顺序或计数。 */
 export async function testSectionSync(page, button, finish) {
   const area = page.locator('[data-sidebar-list-area]')
@@ -125,6 +198,7 @@ export async function testSectionSync(page, button, finish) {
     await running(section(key).locator('.wo-section-heading')).waitFor()
   }
   assert.equal(await running(area).count(), 5)
+  await checkSectionHeadings(page, area)
   await button('Workspaces', directory).click()
   await option('Workspace Tree', 'Workspaces options')
   await project('Sibling').waitFor()
