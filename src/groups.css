@@ -256,8 +256,6 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 .wo-section-actions button { color: var(--dsw-alias-label-secondary); }
 .wo-section-heading .wo-section-grip {
   position: absolute;
-  inset-inline-start: calc(-1 * var(--dsh-sidebar-paint-inset));
-  width: calc(var(--wo-title-inset) + var(--dsh-sidebar-paint-inset));
   padding: 0;
   outline-offset: -2px;
   color: inherit;
@@ -272,6 +270,17 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 @media (hover: hover) {
   /* 分区有独立的操作列，无需沿用 Pulse 为普通树行按钮让位的隐藏规则。 */
   .wo-section-heading[role=treeitem]:hover > [data-dsh-workspace-pulse] { display: inline-flex; }
+  /* 将侧栏内边距平分到手柄两侧，悬停底色居中，标题前的留白仍可拖动。 */
+  .wo-section-heading .wo-section-grip {
+    --wo-grip-offset: calc(var(--dsh-sidebar-inline-padding) / -2);
+    inset-inline-start: var(--wo-grip-offset);
+    width: var(--wo-title-inset);
+  }
+  .wo-section-grip::after {
+    content: '';
+    position: absolute;
+    inset: 0 var(--wo-grip-offset);
+  }
   .wo-section-heading:not(:hover, [data-dragging]) .wo-section-grip { opacity: 0; }
   html[data-input-modality=keyboard] .wo-section-grip:focus { opacity: 1; }
 }
@@ -279,4 +288,8 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 @media (hover: none) {
   .wo-layout-separate { margin-inline-start: var(--dsh-sidebar-label-gap); }
   .wo-section-heading { --wo-title-inset: calc(var(--dsh-sidebar-row-padding) + 3px + var(--dsh-sidebar-label-gap)); }
+  .wo-section-heading .wo-section-grip {
+    inset-inline-start: calc(-1 * var(--dsh-sidebar-paint-inset));
+    width: calc(var(--wo-title-inset) + var(--dsh-sidebar-paint-inset));
+  }
 }

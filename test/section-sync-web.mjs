@@ -5,6 +5,10 @@ async function checkSectionHeadings(page, area) {
   const headings = area.locator('.wo-section-heading')
   const layoutLeft = await page.locator('[data-sidebar-workspace-header] .wo-layout button > span')
     .evaluate(el => el.getBoundingClientRect().left)
+  const [sidebarLeft, listLeft] = await area.evaluate(el => [
+    el.closest('[data-sidebar-scrollport]').parentElement.parentElement.getBoundingClientRect().left,
+    el.getBoundingClientRect().left,
+  ])
   const metrics = (dual = false) => headings.evaluateAll((rows, dual) => rows.map(row => {
     const count = row.querySelector('[data-dsh-workspace-pulse=running]')
     // 在实际运行计数旁临时放入三位数未读徽标，检查窄列下的剩余空间。
@@ -23,11 +27,14 @@ async function checkSectionHeadings(page, area) {
       const icon = el.querySelector('svg').getBoundingClientRect()
       return [icon.x + icon.width / 2 - rect.x, icon.y + icon.height / 2 - rect.y]
     }
+    const handle = grip.getBoundingClientRect()
+    const label = toggle.querySelector('span').getBoundingClientRect().left
+    const hit = x => document.elementFromPoint(x, rect.top + rect.height / 2)
     const result = {
-      id: row.closest('[data-wo-section]').dataset.woSection, grip: center(grip),
-      gripEnd: grip.getBoundingClientRect().right, opacity: getComputedStyle(grip).opacity,
-      label: toggle.querySelector('span').getBoundingClientRect().left,
-      gripStart: grip.getBoundingClientRect().left - row.closest('[data-sidebar-list-area]').getBoundingClientRect().left,
+      id: row.closest('[data-wo-section]').dataset.woSection, label, grip: center(grip),
+      gripLeft: handle.left, gripRight: handle.right, opacity: getComputedStyle(grip).opacity,
+      gripCenter: [handle.left + handle.width / 2 - rect.left, rect.height / 2],
+      canDrag: grip.contains(hit(label - 1)), canToggle: toggle.contains(hit(label + 1)),
       arrowEnd: toggle.querySelector('svg').getBoundingClientRect().right - rect.left,
       action: action && center(action), actionStart: action && action.getBoundingClientRect().left - rect.left,
       badge: [(unread || count).getBoundingClientRect().left - rect.left, count.getBoundingClientRect().right - rect.left],
@@ -46,7 +53,10 @@ async function checkSectionHeadings(page, area) {
     for (const row of rows) {
       assert.equal(row.opacity, '0', row.id + ' 鼠标移出后手柄应隐藏')
       assert.equal(row.label, layoutLeft, row.id + ' 标题应与布局名称左对齐')
-      assert.ok(row.gripStart >= 0 && row.gripEnd <= row.label, row.id + ' 手柄点击区必须完全落在文字左侧留白内')
+      assert.ok(row.gripLeft >= listLeft && row.gripRight <= row.label, row.id + ' 手柄必须完全落在文字左侧留白内')
+      assert.ok(row.canDrag && row.canToggle, row.id + ' 标题前的留白可拖动，文字起点仍可折叠')
+      assert.equal(row.gripLeft - sidebarLeft, row.label - row.gripRight, row.id + ' 手柄两侧留白应相等')
+      assert.ok(row.grip.every((v, i) => Math.abs(v - row.gripCenter[i]) < 0.1), row.id + ' 手柄图标应在按钮和标题行内居中')
       assert.deepEqual(row.grip, idle[0].grip)
       assert.equal(row.label, idle[0].label)
       assert.deepEqual(row.badge, rows[0].badge)
