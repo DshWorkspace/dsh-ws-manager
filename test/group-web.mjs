@@ -62,22 +62,31 @@ function isCornerLabel(label) {
   return label.evaluate(el => el.getBoundingClientRect().bottom > el.parentElement.getBoundingClientRect().bottom)
 }
 
-function workspaceLabelMetrics(label) {
-  return label.evaluate(el => {
+// 零宽的行内块底边与文字基线重合，用 1cap 高的探针测量大写字母区域。
+async function checkWorkspaceLabel(label, height, ellipsis = false) {
+  const metrics = await label.evaluate(el => {
     const title = el.firstElementChild
     const box = el.getBoundingClientRect()
-    const text = title.getBoundingClientRect()
+    const probe = document.createElement('span')
+    probe.style.cssText = 'display: inline-block; width: 0; height: 1cap; vertical-align: baseline'
+    title.prepend(probe)
+    const cap = probe.getBoundingClientRect()
+    probe.remove()
     return {
-      offset: text.y - box.y + (text.height - box.height) / 2,
+      height: box.height, offset: cap.y - box.y + (cap.height - box.height) / 2,
       ellipsis: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
     }
   })
+  assert.equal(metrics.height, height)
+  assert.ok(Math.abs(metrics.offset) < 0.05, `工作区标签大写字母中心偏移 ${metrics.offset}px`)
+  assert.equal(metrics.ellipsis, ellipsis)
 }
 
 async function checkRecentGroup(heading, rows, nativeLayout) {
   const page = heading.page()
   const label = rows.locator('.wo-workspace-label')
   assert.deepEqual(await label.allTextContents(), ['Child'])
+  await checkWorkspaceLabel(label, 16)
   const box = await label.boundingBox()
   const header = await heading.boundingBox()
   assert.ok(box.y >= header.y + header.height)
@@ -203,7 +212,8 @@ async function checkTouchSelection(page, original, copy) {
 
 // 点标签本身，验证触摸命中区域和会话行的点击行为互不干扰。
 async function checkTouchWorkspaceLabel(browser, url, errors, aggregate) {
-  const mobile = await browser.newPage({ viewport: { width: 412, height: 844 }, locale: 'en-US', hasTouch: true })
+  const mobile = await browser.newPage({ viewport: { width: 412, height: 844 }, locale: 'en-US',
+    hasTouch: true, isMobile: true, deviceScaleFactor: 3 })
   mobile.setDefaultTimeout(8000)
   mobile.on('pageerror', error => errors.push(error.stack ?? error.message))
   await mobile.goto(url)
@@ -225,7 +235,9 @@ async function checkTouchWorkspaceLabel(browser, url, errors, aggregate) {
     await recent.getByText('Order verified.', { exact: true }).tap()
     await choose.waitFor({ state: 'hidden' })
     await open.tap()
-    await recent.locator(`[data-wo-workspace=${position}] .wo-workspace-label`).tap()
+    const label = recent.locator(`[data-wo-workspace=${position}] .wo-workspace-label`)
+    await checkWorkspaceLabel(label, position === 'single' ? 12 : 16)
+    await label.tap()
     if (aggregate) await mobile.getByRole('menuitem', { name: 'DSH', exact: true }).tap()
     await choose.waitFor()
   }
@@ -487,6 +499,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await draft.waitFor()
   const workspaceLabel = draft.locator('.wo-workspace-label')
   assert.equal(await workspaceLabel.innerText(), 'Child')
+  await checkWorkspaceLabel(workspaceLabel, 12)
   await away()
   assert.equal(await dismiss.isVisible(), false)
   await draft.hover()
@@ -629,8 +642,7 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await childSession.click({ button: 'middle' })
   await copy.getByRole('treeitem').click({ button: 'middle' })
   const remoteSession = other.locator('[data-row-key^="session:recent:"]')
-  assert.equal((await workspaceLabelMetrics(remoteSession.locator('.wo-workspace-label'))).offset, 0.5,
-    '触屏角标文字应保留下移半像素的补偿')
+  await checkWorkspaceLabel(remoteSession.locator('.wo-workspace-label'), 12)
   const remoteMain = other.locator('[data-slot="main"] [data-conversation-session]:visible')
   const activeSessions = () => remoteMain.evaluateAll(rows => rows.map(row => row.dataset.conversationSession))
   const beforeDismiss = await activeSessions()
@@ -805,10 +817,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     await chats.nth(4).waitFor()
     assert.ok(await isCornerLabel(names.last()))
     assert.deepEqual(await names.allTextContents(), [longName, 'CodexChild', longName, 'CodexChild'])
-    for (const label of [names.first(), names.nth(2)]) {
-      assert.deepEqual(await workspaceLabelMetrics(label), { offset: -0.5, ellipsis: true },
-        '桌面角标和组头的长名称应省略并上移半像素')
-    }
+    await checkWorkspaceLabel(names.first(), 12, true)
+    await checkWorkspaceLabel(names.nth(2), 16, true)
     // 两条单独会话后紧跟长组头，角标应落在原生标题之间，悬停时也不遮挡操作图标。
     await chats.first().hover()
     const layout = await sessionLayout(group('Recent sessions', codex), chats)
