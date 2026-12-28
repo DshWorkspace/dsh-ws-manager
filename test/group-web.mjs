@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import pkg from '../package.json' with { type: 'json' }
 
+/** 插件列表在新版只负责导航，两版都能在详情页操作开关。 */
+export async function openPluginSwitch(page) {
+  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  const plugin = page.locator(`[data-plugin-package="${pkg.name}"]`)
+  await plugin.getByText('Workspace Manager', { exact: true }).click()
+  return page.locator(`[data-plugin-detail="${pkg.name}"]`).getByRole('switch', { name: 'Enable Workspace Manager', exact: true })
+}
+
 // 以真实工作区为准，比较可点击区域和可用标题宽度，透明但仍占位的按钮也会被发现。
 async function headerLayout(row) {
   return row.evaluate(async el => {
@@ -698,8 +706,8 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   await group('DSH开发').click()
   await row('Child').waitFor({ state: 'detached' })
   await button('Search sessions').click()
-  await page.getByPlaceholder('Search session names').fill('Order verified')
-  await page.locator('[data-sidebar-list-area]').getByText('Order verified.', { exact: true }).first().click()
+  await page.locator('[data-sidebar-workspace-header] input').fill('Order verified')
+  await page.locator('[data-sidebar-list-area]').getByRole('treeitem').filter({ hasText: 'Order verified.' }).first().click()
   await row('Child').waitFor()
   const chat = session(page).filter({ hasText: 'Order verified.' }).first()
   await chat.click({ button: 'right' })
@@ -921,12 +929,10 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
     await menu('English').click()
     await page.keyboard.press('Escape')
     await row('Other').locator('button[aria-label="Pin workspace"]').waitFor({ state: 'attached' })
-    await button('Plugins').click()
-    const plugin = page.locator(`[data-plugin-package="${pkg.name}"]`)
-    await text('Workspace Manager', plugin).waitFor()
-    await plugin.getByRole('switch').click()
+    const toggle = await openPluginSwitch(page)
+    await toggle.click()
     await page.locator('.wo-tree').waitFor({ state: 'detached' })
-    await plugin.getByRole('switch').click()
+    await toggle.click()
     await group('Subgroup').waitFor()
     console.log('停用并重新启用后恢复分组与嵌套位置')
     await page.reload()

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import pkg from '../package.json' with { type: 'json' }
+import { openPluginSwitch } from './group-web.mjs'
 
 /** 通过原生选择器切换真实草稿。每个位置都要回到同一个工作区，菜单操作不改变侧栏折叠。 */
 export async function testPicker(browser, page, url, errors, codex, single) {
@@ -50,7 +50,7 @@ export async function testPicker(browser, page, url, errors, codex, single) {
     await selected('Parent')
     await row('Parent').waitFor()
     await action(row('Parent'), 'Delete workspace')
-    await button('Delete workspace', page.getByRole('dialog')).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete( workspace)?$/ }).click()
     await gone(row('Parent'))
     await chip().click()
     await page.getByRole('dialog').waitFor()
@@ -139,10 +139,38 @@ export async function testPicker(browser, page, url, errors, codex, single) {
   await selected('Child')
   console.log('分组独立折叠、重开、从副本转移草稿和最近项目去重通过')
 
-  await action(row('Other'), 'Archive workspace')
-  await gone(row('Other'))
+  // 原生菜单从「重命名」升级为可编辑目录。让两个工作区真正共用同一个主目录。
+  const other = row('Other')
+  await other.click({ button: 'right' })
+  const edit = item('Edit workspace…')
+  await edit.or(item('Rename')).waitFor()
+  const folders = await edit.isVisible()
+  if (folders) {
+    await edit.click()
+    const dialog = page.getByRole('dialog', { name: 'Edit workspace' })
+    await button('Add folder', dialog).click()
+    const select = page.getByRole('dialog', { name: 'Select folder' })
+    await button('Twin', select).click()
+    await button('Open', select).click()
+    await button('Set as main folder', dialog).click()
+    await button('Save', dialog).click()
+    await gone(dialog)
+    await button('Unpin workspace', other).waitFor()
+    await row('Twin').hover()
+    await button('Pin workspace', row('Twin')).waitFor()
+  } else await page.keyboard.press('Escape')
+
+  await action(other, 'Archive workspace')
+  await gone(other)
   await open()
   assert.equal(await item('Other').count(), 0)
+  if (folders) {
+    await item('Twin').waitFor()
+    await search.fill('Twin')
+    await choices.filter({ hasText: 'Other' }).getByRole('img', { name: 'Archived workspace' }).waitFor()
+    await item('Twin').waitFor()
+    console.log('多目录切换主目录后，同路径工作区的置顶、归档和搜索互不影响')
+  }
   await search.fill('other')
   await choices.first().getByRole('img', { name: 'Archived workspace' }).waitFor()
   await close()
@@ -204,8 +232,8 @@ export async function testPicker(browser, page, url, errors, codex, single) {
     await aggregate.close()
     console.log('聚合页复用分组，选择副本后仍可切换来源')
   } else {
-    await button('Plugins').click()
-    await page.locator(`[data-plugin-package="${pkg.name}"]`).getByRole('switch').click()
+    const toggle = await openPluginSwitch(page)
+    await toggle.click()
     await gone(group)
     await button('New session').filter({ hasText: 'New Session' }).click()
     await open()

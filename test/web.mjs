@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { checkWorkspaceActions, testGroups } from './group-web.mjs'
+import { checkWorkspaceActions, openPluginSwitch, testGroups } from './group-web.mjs'
 import { testSubscriptions } from './subscriptions-web.mjs'
 import { testArchive } from './archive-web.mjs'
 import { testPicker } from './picker-web.mjs'
@@ -566,12 +566,11 @@ async function testNative(workspaceIds, button, checkOrders) {
   await order('Other', 'Parent', 'Sibling', 'Child')
   await checkOrders(false, true)
 
-  await button('Plugins').click()
-  const card = page.locator(`[data-plugin-package="${pkg.name}"]`)
-  await card.getByRole('switch').click()
+  const toggle = await openPluginSwitch(page)
+  await toggle.click()
   await pin(other, true).waitFor({ state: 'detached' })
   await order('Parent', 'Other', 'Sibling', 'Child')
-  await card.getByRole('switch').click()
+  await toggle.click()
   await pin(other, true).waitFor()
   await order('Other', 'Parent', 'Sibling', 'Child')
   await checkOrders(false, true)

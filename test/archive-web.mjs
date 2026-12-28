@@ -11,6 +11,14 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
     await button('View options').click()
     await menu(name).click()
   }
+  // 进入或退出分组会写入共享树。菜单捕获打开时的修订号，等视图保存完成再操作。
+  const change = (req, type) => req.method() === 'POST' && req.url().endsWith('/api/workspace-groups')
+    && req.postDataJSON().action.type === type
+  async function changeGrouping(name) {
+    const [saved] = await Promise.all([page.waitForResponse(r => change(r.request(), 'view')), option(name)])
+    assert.equal(saved.status(), 200)
+    await saved.finished()
+  }
   async function action(target, name) {
     await target.click({ button: 'right' })
     await menu(name).click()
@@ -23,7 +31,7 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
   const other = row('Other')
   const history = page.locator('[data-sidebar-list-area]')
   const session = history.locator('[data-row-key^="session:"]')
-  const search = page.getByPlaceholder('Search session names')
+  const search = page.locator('[data-sidebar-workspace-header] input')
   const badge = owner => owner.getByRole('img', { name: 'Archived workspace', exact: true })
   await child.waitFor()
   const peer = await browser.newPage({ viewport: { width: 1300, height: 920 }, locale: 'en-US' })
@@ -35,7 +43,7 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
   if (await start.isVisible()) await start.click()
   await row('Child', peer).waitFor()
 
-  await option('By group')
+  await changeGrouping('By group')
   await child.click({ button: 'right' })
   await menu('Create copy in').hover()
   await menu('New group…').click()
@@ -82,7 +90,7 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
   await child.nth(1).waitFor()
   console.log('原行、副本、批量归档、跨设备同步、独立筛选和后台回复通过')
 
-  await option('In one list')
+  await changeGrouping('In one list')
   await badge(session).waitFor()
   await option('Active workspaces')
   await gone(session.first())
@@ -92,8 +100,17 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
   assert.equal(await session.count(), 0)
   await button('Search sessions').click()
   await search.fill('Other')
-  await button('Unarchive workspace · Other').click()
+  const restore = button('Unarchive workspace · Other')
+  const empty = history.getByText('No matching sessions', { exact: true })
+  await restore.waitFor()
+  await history.getByRole('status', { name: 'Searching session history…' }).waitFor({ state: 'hidden' })
+  assert.equal(await empty.count(), 0, '有归档目录时不应同时显示空结果')
+  await restore.click()
   await row('Other', peer).waitFor()
+  await gone(restore)
+  // 开启全文索引时 Other 也可能命中会话正文。用独立查询检查真正的空结果。
+  await search.fill('nonexistent-workspace-987654')
+  await empty.waitFor()
   await search.press('Escape')
   await other.hover()
   await button('New session in Other', other).click()
@@ -102,7 +119,17 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
   await button('Search sessions').click()
   await search.fill('Child')
   const result = history.getByRole('treeitem').filter({ hasText: 'Archived workspace · Child' })
-  await result.click()
+  await result.waitFor()
+  // 支持命中高亮的宿主还会流式返回正文，片段会取代原本显示工作区的第二行。
+  if (await result.locator('mark').count()) {
+    await search.fill('Archive test')
+    const hit = history.getByRole('treeitem').filter({ hasText: 'Archive test' })
+    await hit.getByRole('img', { name: 'Archived workspace · Child' }).waitFor()
+    assert.equal((await hit.locator('mark').allTextContents()).join(' '), 'Archive test')
+    assert.equal(await history.getByRole('treeitem').count(), 1)
+    await hit.click()
+    console.log('流式正文命中保留归档标记、摘要高亮和原生打开操作')
+  } else await result.click()
   await parent.waitFor()
   assert.equal(await child.count(), 0)
   await main.and(page.locator(`[data-conversation-session="${thread}"]`)).waitFor()
@@ -111,13 +138,13 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
   await button('Send message', main).click()
   await main.getByText('Order verified.', { exact: true }).nth(1).waitFor()
   await row('Child', peer).waitFor()
-  await option('By group')
+  await changeGrouping('By group')
   await button('Unpin workspace', copy).waitFor()
   await child.nth(2).waitFor()
   await recent.first().waitFor()
   console.log('单列表、工作区树、空目录搜索、查看历史、发送恢复和置顶保留通过')
 
-  await option('WorkSpace')
+  await changeGrouping('WorkSpace')
   await action(parent, 'Archive workspace')
   await gone(parent)
   await option('Workspace Tree')
@@ -136,7 +163,7 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
   await editor.filter({ hasText: 'Keep this' }).waitFor()
   console.log('父子目录独立归档、原生右键恢复和主动复用草稿自动恢复通过')
 
-  await option('By group')
+  await changeGrouping('By group')
   const original = page.locator('.wo-heading').filter({ hasNot: page.locator('.wo-copy'), has: child })
   await action(copy, 'Archive workspace')
   await badge(copy).waitFor()
@@ -146,8 +173,7 @@ export async function testArchive(browser, page, url, errors, finishTurn) {
   await select(row('Folder 0'))
   await page.getByText('3 selected', { exact: true }).waitFor()
   const [saved] = await Promise.all([
-    page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/workspace-groups')
-      && req.postDataJSON().action.type === 'archive'),
+    page.waitForRequest(req => change(req, 'archive')),
     action(copy, 'Unarchive workspace'),
   ])
   assert.equal(saved.postDataJSON().action.ids.length, 1)
