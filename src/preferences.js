@@ -140,7 +140,7 @@ export function workspacePreferences(ctx, t) {
     ...view,
     setOrderBy(orderBy) { saved.update(state => { state.orderBy = orderBy }) },
     groups, sessionKey, locale: ctx.locale, setGroupRows: groupRows.set, sidebarFilter: ctx.workspaces.sidebarFilter,
-    layout, flat, layoutDialog: createSnapshotStore(false),
+    layout, flat,
     viewMenu: createSnapshotStore(false), orderNotice: createSnapshotStore(null),
     original: id => originals.get(key(id)),
     workspaceKeys: () => list.getSnapshot().items.filter(row => !row.preview).map(row => key(row.workspaceId)),

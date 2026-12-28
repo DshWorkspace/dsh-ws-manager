@@ -1,5 +1,6 @@
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState, useSyncExternalStore } from 'react'
+import { recentSections, sectionIds } from './section-order.js'
 
 export function GroupIcon() {
   return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="1.4">
@@ -17,8 +18,9 @@ const workspaceFilters = [
 
 /** 只在插件内部选择逻辑树。原生菜单仍处理自身三个选项、会话排序和来源筛选。 */
 export function groupMenu(menu, preferences, orderBy, t, scope = 'original') {
-  const { groups } = preferences
-  const { grouped, tree, online, workspaceFilter } = groups.getSnapshot()
+  const { groups, layout } = preferences
+  const state = groups.getSnapshot()
+  const { grouped, tree, online, workspaceFilter } = state
   const items = menu.items.flatMap(item => item.id === 'flat'
     ? [item, { id: 'groups', label: t('groups'), icon: <GroupIcon/> }] : [item])
   const selectedIds = menu.selectedIds.filter(id => !grouped || !nativeViews.includes(id))
@@ -35,7 +37,7 @@ export function groupMenu(menu, preferences, orderBy, t, scope = 'original') {
     if (scope === 'original') items.splice(items.findIndex(item => item.id === 'groups') + 1, 0,
       { type: 'separator', id: 'groups-separator' },
       { type: 'label', id: 'groups-label', text: t('groupOptions') },
-      ...['projects', 'sessions'].map(id => ({ id, label: t(id), disabled: !online })))
+      ...recentSections.map(id => ({ id, label: t(id), disabled: !online })))
     for (const item of tree?.nodes ?? []) if (item.shown) selectedIds.push(item.id)
   }
   // 分区模式把分组方式和两种目录排序移入工作区标题，来源及归档筛选仍对所有分区生效。
@@ -43,13 +45,26 @@ export function groupMenu(menu, preferences, orderBy, t, scope = 'original') {
   const workspaceItem = item => workspaceIds.includes(item.id) || item.id.startsWith('workspace-order/')
   const visible = scope === 'workspace' ? items.filter(item => workspaceItem(item) && item.id !== 'flat')
     : scope === 'global' ? items.filter(item => !workspaceItem(item)) : items
-  if (scope !== 'workspace') visible.unshift({ id: 'sidebar-layout', label: t('layout') },
-    ...(scope === 'original' ? [{ type: 'separator', id: 'layout-separator' }] : []))
+  if (scope === 'global') {
+    const config = layout.getSnapshot()
+    const shown = sectionIds(config, state)
+    visible.unshift({ type: 'label', id: 'show-sections', text: t('showSections') },
+      ...config.sections.map(id => ({
+        id: 'section/' + id, label: t(id),
+        disabled: recentSections.includes(id) && !online
+          || id === 'workspaces' && !shown.includes('allSessions')
+          || id === 'allSessions' && !shown.includes('workspaces'),
+      })))
+    selectedIds.push(...shown.map(id => 'section/' + id))
+  }
   return { items: visible, selectedIds, onSelect(id) {
-    if (id === 'sidebar-layout') {
-      menu.onClose()
-      preferences.layoutDialog.set(true)
-      return
+    // 连续切换多个分区时保留菜单。最近列表与原布局使用同一份 Host 开关。
+    if (id.startsWith('section/')) {
+      const key = id.slice('section/'.length)
+      if (recentSections.includes(key)) return toggleRecent(key)
+      return layout.update(config => {
+        config.hidden = config.hidden.includes(key) ? config.hidden.filter(item => item !== key) : [...config.hidden, key]
+      })
     }
     if (nativeViews.includes(id)) {
       if (grouped) groups.leave(orderBy)
@@ -59,11 +74,15 @@ export function groupMenu(menu, preferences, orderBy, t, scope = 'original') {
       groups.patch({ workspaceFilter: id.slice('workspaces/'.length), multi: false })
     } else if (id === 'groups') {
       if (!grouped) groups.enter(orderBy, preferences.workspaceKeys)
-    } else if (id === 'projects' || id === 'sessions') {
-      void groups.submit({ type: 'smart', id, shown: !tree.nodes.find(item => item.id === id).shown })
+    } else if (recentSections.includes(id)) {
+      toggleRecent(id)
     } else return menu.onSelect(id)
     menu.onClose()
   } }
+
+  function toggleRecent(id) {
+    void groups.submit({ type: 'smart', id, shown: !tree.nodes.find(item => item.id === id).shown })
+  }
 }
 
 function openDialog(groups, action, name = '') {

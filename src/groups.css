@@ -199,6 +199,8 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 .wo-tree [data-edge=after]::before { bottom: -1px; }
 
 /* 分区共用原生侧栏滚动区域。仅当前分区的标题吸顶，滚动长列表时仍可直接折叠。 */
+.wo-layout { min-width: 0; }
+.wo-layout svg { flex: none; }
 .wo-section-heading {
   display: flex;
   align-items: center;
@@ -230,3 +232,21 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 [data-wo-section] .wo-selection { top: 34px; }
 [data-wo-section] [data-row-key] { scroll-margin-top: 34px; }
 [data-wo-section]:not(:last-child) [role=tree] { padding-bottom: 6px; }
+
+.wo-section-heading .wo-section-grip {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  color: inherit;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.wo-section-heading .wo-section-grip:last-child { margin-inline-end: 28px; }
+.wo-section-heading[data-dragging] { color: var(--wo-accent); }
+.wo-section-heading[data-dragging] .wo-section-grip { cursor: grabbing; }
+.wo-section-heading[data-drop-target=before] { box-shadow: inset 0 2px var(--wo-accent); }
+.wo-section-heading[data-drop-target=after] { box-shadow: inset 0 -2px var(--wo-accent); }
+@media (hover: hover) {
+  .wo-section-heading:not(:hover, :focus-within, [data-dragging]) .wo-section-grip { opacity: 0; }
+}

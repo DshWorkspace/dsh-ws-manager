@@ -4,8 +4,8 @@ import { WorkspaceHeader } from './group-rows.jsx'
 import { groupView } from './group-view.js'
 import { sessionArchiveSlot } from './pin.jsx'
 import { useRecentDrafts } from './recent-drafts.jsx'
-import { sectionIds, setCollapsed, SidebarSection } from './section-options.jsx'
-import { mergeSessionOrder, sectionSessions } from './section-order.js'
+import { setCollapsed, SidebarSection } from './section-options.jsx'
+import { mergeVisibleOrder, sectionIds, sectionSessions } from './section-order.js'
 import { renderSessionSection, useSessionSection } from './session-section.jsx'
 
 /** 独立会话区复用原生分页和拖动。虚拟工作区 ID 仅作展示键，不向目录写入。 */
@@ -14,7 +14,7 @@ function Sessions({ Tree, native, id, ids, current, recent, drafts, preferences,
   const source = { ...native, sidebarSource: native, renderSlot: sessionArchiveSlot(native, t),
     setSessionOrder(_, order) {
       flat.update(state => {
-        state.ids = mergeSessionOrder(state.ids, order)
+        state.ids = mergeVisibleOrder(state.ids, order)
         state.order = 'manual'
       })
     } }
@@ -109,7 +109,7 @@ export function SidebarSections({ native, directory, Tree, state, preferences, s
     </>
   }
   return <div className="wo-tree" style={{ '--dsh-workspace-indent': '0px' }}>
-    {keys.map(id => <SidebarSection key={id} id={id} preferences={preferences} native={native} t={t}
+    {keys.map(id => <SidebarSection key={id} id={id} visible={keys} preferences={preferences} native={native} t={t}
       options={id === 'workspaces' && options} collapsed={!open(id)}>
       {open(id) && content(id)}
     </SidebarSection>)}

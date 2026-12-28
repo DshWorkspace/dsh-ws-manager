@@ -10,7 +10,7 @@ import { orderWorkspaces } from './order.js'
 import { sessionArchiveSlot, WorkspacePin } from './pin.jsx'
 import { useSidebarOrder } from './sidebar-browsing.jsx'
 import { SidebarSections } from './sidebar-sections.jsx'
-import { SectionJump } from './section-options.jsx'
+import { LayoutMenu, useMenuBrowsing } from './section-options.jsx'
 import { displayPin } from './session-section.jsx'
 import { filterWorkspaces } from './workspace-archive.js'
 
@@ -96,23 +96,23 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
   }
   const setOrderBy = orderBy => preferences.setOrderBy(orderBy)
 
-  // 原生标题宽度至多为工具栏的 45%。临时复用标题位置，保留搜索框和操作按钮的尺寸。
-  function WorkspaceTitle({ children }) {
+  // 更新提示与布局切换共用原生标题宽度，待刷新期间仍可直接切换布局。
+  function WorkspaceTitle() {
     const { orderNotice } = preferences
     const separate = useSeparate()
     const notice = useSyncExternalStore(orderNotice.subscribe, orderNotice.getSnapshot)
-    if (!notice) return separate ? <SectionJump preferences={preferences} t={t}/> : children
-    return <Tooltip label={t('applyOrder')} side="bottom" delayMs={500} portal>
-      <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={14}/>}
-        style={{ paddingInline: 4, verticalAlign: 'middle', outlineOffset: -2, color: 'var(--dsw-alias-state-business-primary)' }}
-        onClick={notice.apply}>
-        <span style={{ color: 'var(--dsw-alias-label-secondary)' }}>{t('orderUpdates')}</span>
-      </Button>
-    </Tooltip>
+    return <span style={{ display: 'flex', alignItems: 'center' }}>
+      <LayoutMenu preferences={preferences} separate={separate} t={t}/>
+      {notice && <Tooltip label={t('applyOrder')} side="bottom" delayMs={500} portal>
+        <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={14}/>} aria-label={t('orderUpdates')}
+          style={{ paddingInline: 4, outlineOffset: -2, color: 'var(--dsw-alias-state-business-primary)' }}
+          onClick={notice.apply}/>
+      </Tooltip>}
+    </span>
   }
   function replace(node, kind) {
     const { type, key, props } = node
-    if (kind === 'title') return cloneElement(node, {}, <WorkspaceTitle>{props.children}</WorkspaceTitle>)
+    if (kind === 'title') return cloneElement(node, {}, <WorkspaceTitle/>)
     if (!components.has(type)) components.set(type, wrappers[kind](type))
     return createElement(components.get(type), { ...props, key })
   }
@@ -138,18 +138,14 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     },
     options: Options => function ViewOptions({ section, ...props }) {
       const { orderBy } = usePreferences()
-      const separate = useSeparate()
+      const config = useSyncExternalStore(preferences.layout.subscribe, preferences.layout.getSnapshot)
       const state = useGroups()
       const menu = Options(props)
-      useLayoutEffect(() => {
-        if (!menu?.props.open) return
-        preferences.viewMenu.set(true)
-        return () => preferences.viewMenu.set(false)
-      }, [menu?.props.open])
+      useMenuBrowsing(menu?.props.open, preferences.viewMenu)
       if (menu?.type !== Menu) return menu
       const ordered = workspaceOrderMenu(menu.props, state.grouped ? state.order : orderBy,
         state.grouped ? order => groups.submit({ type: 'order', order }) : setOrderBy, t)
-      const scope = section ? 'workspace' : separate ? 'global' : 'original'
+      const scope = section ? 'workspace' : config.enabled ? 'global' : 'original'
       const items = groupMenu({ ...menu.props, ...ordered }, preferences, orderBy, t, scope)
       if (section) {
         const label = t('sectionOptions', { name: t('workspaces') })
