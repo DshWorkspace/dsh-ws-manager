@@ -44,6 +44,12 @@ export function workspacePreferences(ctx, t) {
   })
   const name = preferenceKey(document.baseURI, workspaceCache)
   const saved = createSnapshotStore(initial(name), { persist: { name } })
+  const layout = createSnapshotStore({
+    enabled: false, sections: ['pinned', 'allSessions', 'workspaces', 'projects', 'sessions'],
+    hidden: [], collapsed: [], pins: 'both',
+  }, { persist: { name: name + '.layout' } })
+  // 各来源页的会话 ID 与手动顺序相互独立。原生会话排序切换时会清空其所有手动顺序。
+  const flat = createSnapshotStore({ order: 'updated', ids: [] }, { persist: { name: name + '.sessions.' + mode } })
   const view = createSnapshotStore({ orderBy: 'updated', pinned: [], archived: new Set(), archivedSessions: new Set() })
   const list = ctx.workspaces.list
   let keys, syncing, recorded
@@ -134,6 +140,7 @@ export function workspacePreferences(ctx, t) {
     ...view,
     setOrderBy(orderBy) { saved.update(state => { state.orderBy = orderBy }) },
     groups, sessionKey, locale: ctx.locale, setGroupRows: groupRows.set, sidebarFilter: ctx.workspaces.sidebarFilter,
+    layout, flat, layoutDialog: createSnapshotStore(false),
     viewMenu: createSnapshotStore(false), orderNotice: createSnapshotStore(null),
     original: id => originals.get(key(id)),
     workspaceKeys: () => list.getSnapshot().items.filter(row => !row.preview).map(row => key(row.workspaceId)),

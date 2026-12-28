@@ -43,3 +43,13 @@ export function ArchiveMark({ label }) {
     <IconArchiveOutlineRegular size={14}/>
   </span>
 }
+
+/** 没有工作区标题的会话列表在行尾标明所属工作区已归档。 */
+export function sessionArchiveSlot({ renderSlot, archivedSessions }, t) {
+  if (!archivedSessions?.size) return renderSlot
+  return (name, owner, options) => {
+    const slot = renderSlot(name, owner, options)
+    if (name !== 'sidebar.session.row.trailing' || !archivedSessions.has(owner.sessionId)) return slot
+    return <><ArchiveMark label={t('archived')}/>{slot}</>
+  }
+}

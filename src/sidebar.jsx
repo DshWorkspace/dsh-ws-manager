@@ -7,8 +7,11 @@ import { GroupStatus, GroupTree } from './group-tree.jsx'
 import styles from './groups.css'
 import { workspaceOrderMenu } from './menu.js'
 import { orderWorkspaces } from './order.js'
-import { ArchiveMark, WorkspacePin } from './pin.jsx'
+import { sessionArchiveSlot, WorkspacePin } from './pin.jsx'
 import { useSidebarOrder } from './sidebar-browsing.jsx'
+import { SidebarSections } from './sidebar-sections.jsx'
+import { SectionJump } from './section-options.jsx'
+import { displayPin } from './session-section.jsx'
 import { filterWorkspaces } from './workspace-archive.js'
 
 /** 在原生工作区浏览器内适配标题、菜单和树，保留外层来源插件的入口。 */
@@ -33,7 +36,7 @@ function adapt(node, replace) {
 
 // 原生 SessionTree 按输入顺序确定重复路径的父级，并以来源的下一行作为拖放锚点。
 // 等它完成分组再移动整个分区，同时让 AnimatedRows 的键顺序与屏幕上的行一致。
-function orderTree(tree, locale, orderSiblings, afterDrop) {
+function orderTree(tree, locale, displayPins, orderSiblings, afterDrop) {
   const rowKeys = []
   const parents = new Map()
   function siblings(sections, parent) {
@@ -49,7 +52,8 @@ function orderTree(tree, locale, orderSiblings, afterDrop) {
         } })
       }
       const children = nested && cloneElement(nested, {}, siblings(nested.props.children, section.key))
-      section = cloneElement(section, {}, <OrderedHeader header={header} locale={locale}/>, children, sessions, overflow)
+      const rows = displayPins ? sessions.map(row => displayPin(row, displayPins)) : sessions
+      section = cloneElement(section, {}, <OrderedHeader header={header} locale={locale}/>, children, rows, overflow)
       for (const session of sessions) rowKeys.push('session:' + session.key)
       if (overflow) rowKeys.push(overflow.props['data-row-key'])
       return section
@@ -76,6 +80,7 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     return flatViews.get(state)
   }
   const usePreferences = () => useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
+  const useSeparate = () => useSyncExternalStore(preferences.layout.subscribe, () => preferences.layout.getSnapshot().enabled)
   function useFilteredList(props, filter) {
     const preference = usePreferences()
     const native = useMemo(() => {
@@ -94,8 +99,9 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
   // 原生标题宽度至多为工具栏的 45%。临时复用标题位置，保留搜索框和操作按钮的尺寸。
   function WorkspaceTitle({ children }) {
     const { orderNotice } = preferences
+    const separate = useSeparate()
     const notice = useSyncExternalStore(orderNotice.subscribe, orderNotice.getSnapshot)
-    if (!notice) return children
+    if (!notice) return separate ? <SectionJump preferences={preferences} t={t}/> : children
     return <Tooltip label={t('applyOrder')} side="bottom" delayMs={500} portal>
       <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={14}/>}
         style={{ paddingInline: 4, verticalAlign: 'middle', outlineOffset: -2, color: 'var(--dsw-alias-state-business-primary)' }}
@@ -115,14 +121,24 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     browser: Browser => function WorkspaceBrowser(props) {
       const active = useSyncExternalStore(enabled.subscribe, enabled.getSnapshot)
       const grouped = useSyncExternalStore(groups.subscribe, () => groups.getSnapshot().grouped)
+      const separate = useSeparate()
       // 逻辑树也需要原生 SessionTree 提供会话行。保留原生 flat 偏好供切回和停用时恢复。
-      const tree = Browser(active && grouped && props.useStore ? { ...props,
+      const tree = Browser(active && (grouped || separate) && props.useStore ? { ...props,
         useStore: select => props.useStore(state => select(asTree(state))),
       } : props)
-      return active ? adapt(tree, replace) : tree
+      if (!active) return tree
+      if (!separate) return adapt(tree, replace)
+      // 工具栏在列表前。两处菜单共用原生选项、勾选及回调，保留其他插件添加的筛选项。
+      let options
+      return adapt(tree, (node, kind) => {
+        const element = replace(node, kind)
+        if (kind === 'options') options = cloneElement(element, { section: true })
+        return kind === 'tree' ? cloneElement(element, { sectionOptions: options }) : element
+      })
     },
-    options: Options => function ViewOptions(props) {
+    options: Options => function ViewOptions({ section, ...props }) {
       const { orderBy } = usePreferences()
+      const separate = useSeparate()
       const state = useGroups()
       const menu = Options(props)
       useLayoutEffect(() => {
@@ -133,7 +149,15 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
       if (menu?.type !== Menu) return menu
       const ordered = workspaceOrderMenu(menu.props, state.grouped ? state.order : orderBy,
         state.grouped ? order => groups.submit({ type: 'order', order }) : setOrderBy, t)
-      return cloneElement(menu, groupMenu({ ...menu.props, ...ordered }, preferences, orderBy, t))
+      const scope = section ? 'workspace' : separate ? 'global' : 'original'
+      const items = groupMenu({ ...menu.props, ...ordered }, preferences, orderBy, t, scope)
+      if (section) {
+        const label = t('sectionOptions', { name: t('workspaces') })
+        const { anchor } = menu.props
+        items.anchor = cloneElement(anchor, { label }, cloneElement(anchor.props.children, { 'aria-label': label }))
+        items.items = items.items.map(item => item.id === 'order-by' ? { ...item, text: t('insideOrder') } : item)
+      }
+      return cloneElement(menu, items)
     },
     search: Search => function WorkspaceSearch(props) {
       return <ArchiveSearch Search={Search} native={props} preferences={preferences} t={t}/>
@@ -141,33 +165,42 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     flat: Flat => function WorkspaceList(props) {
       const filter = useSyncExternalStore(groups.subscribe, () => groups.getSnapshot().workspaceFilter)
       const native = useFilteredList(props, filter)
-      return <Flat {...native} renderSlot={(name, owner, options) => {
-        const slot = props.renderSlot(name, owner, options)
-        if (name !== 'sidebar.session.row.trailing' || !native.archivedSessions?.has(owner.sessionId)) return slot
-        return <><ArchiveMark label={t('archived')}/>{slot}</>
-      }}/>
+      return <Flat {...native} renderSlot={sessionArchiveSlot(native, t)}/>
     },
     tree: Tree => function WorkspaceTree(props) {
       const state = useGroups()
-      const native = useFilteredList(props, state.workspaceFilter)
-      if (state.grouped && !state.tree) return <GroupStatus groups={groups} state={state} t={t}/>
+      const separate = useSeparate()
+      const preference = usePreferences()
+      const filtered = useFilteredList(props, state.workspaceFilter)
+      const { native, browsing, current, marker } = useSidebarOrder(filtered, preferences, state.grouped ? state.order : preference.orderBy)
+      if (state.grouped && !state.tree) return <>{marker}<GroupStatus groups={groups} state={state} t={t}/></>
+      // 只对分区布局中的时间排序禁用置顶优先，保留真实标记给操作菜单和独立置顶区。
+      const directory = separate && native.animationResetKey.split('/')[1] === 'updated' && native.rowState.pinnedSessionIds.length
+        ? { ...native, displayPins: new Set(native.rowState.pinnedSessionIds), rowState: { ...native.rowState, pinnedSessionIds: [] } }
+        : native
+      const workspace = state.grouped
+        ? <GroupTree Tree={Tree} native={directory} preferences={preferences} state={separate ? { ...state, separate } : state}
+          t={t} sessions={sessions} browsing={browsing} current={current}/>
+        : <OrderedTree Tree={Tree} native={directory} browsing={browsing} separate={separate}/>
       return <>
         <style>{styles}</style>
-        {state.grouped
-          ? <GroupTree Tree={Tree} native={native} preferences={preferences} state={state} t={t} sessions={sessions}/>
-          : <OrderedTree Tree={Tree} native={native}/>}
+        {marker}
+        {separate ? <SidebarSections Tree={Tree} native={native} directory={directory} state={state} preferences={preferences}
+          sessions={sessions} browsing={browsing} current={current} options={props.sectionOptions} t={t}>
+          {workspace}
+        </SidebarSections> : workspace}
       </>
     },
   }
 
-  function OrderedTree({ Tree, native }) {
+  function OrderedTree({ Tree, native, browsing, separate }) {
     const preference = usePreferences()
-    const { native: props, browsing, marker } = useSidebarOrder(native, preferences, preference.orderBy)
     const { workspaces, list, rowState, renderFactorySlot, insertWorkspaceBefore } = native
     const ranks = useMemo(() => {
-      const rows = orderWorkspaces(workspaces, list, rowState.archivedSessionIds, preference)
+      const rows = orderWorkspaces(workspaces, list, rowState.archivedSessionIds,
+        separate && preference.orderBy === 'updated' ? { orderBy: 'updated' } : preference)
       return rows === workspaces ? null : new Map(rows.map(({ workspaceId }, index) => [workspaceId, index]))
-    }, [workspaces, list, rowState.archivedSessionIds, preference])
+    }, [workspaces, list, rowState.archivedSessionIds, preference, separate])
     const pins = useMemo(() => new Set(preference.pinned), [preference.pinned])
     const locale = preferences.locale.getSnapshot()
     const renderActions = useCallback((name, options) => {
@@ -183,12 +216,12 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     }, [renderFactorySlot, pins, preference.archived])
     let saving = false
     const tree = Tree({
-      ...props,
+      ...native,
       async insertWorkspaceBefore(id, before) {
         // 只有原生拖动通过同级及权限校验且保存成功时，才转入工作区手动排序。
         saving = true
         const saved = await insertWorkspaceBefore(id, before)
-        if (saved !== false && !pins.has(id)) setOrderBy('manual')
+        if (saved !== false && (separate || !pins.has(id))) setOrderBy('manual')
       },
       renderFactorySlot: renderActions,
     })
@@ -198,17 +231,17 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
       const rank = section => ranks.get(section.key) ?? Infinity
       const sorted = sections.toSorted((a, b) => rank(a) - rank(b))
       if (preference.orderBy === 'manual') return sorted
-      const fixed = sorted.filter(section => pins.has(section.key)).length
+      const fixed = separate ? 0 : sorted.filter(section => pins.has(section.key)).length
       return browsing.keep('workspaces:' + parent, sorted, section => section.key, fixed)
     }
-    const ordered = orderTree(tree, locale, orderSiblings, (event, target, parents) => {
+    const ordered = orderTree(tree, locale, native.displayPins, orderSiblings, (event, target, parents) => {
       // 若用户拖回来源中已有的相邻位置，原生会跳过写入。只在实际同级落点恢复手动显示。
       if (saving || preference.orderBy === 'manual') return
       const id = event.dataTransfer.getData('text/plain')
-      if (!ranks.has(id) || pins.has(id) || !target || id === target || parents.get(id) !== parents.get(target)) return
+      if (!ranks.has(id) || (!separate && pins.has(id)) || !target || id === target || parents.get(id) !== parents.get(target)) return
       if (!workspaces.find(row => row.workspaceId === target)?.preview) setOrderBy('manual')
     })
-    return <>{marker}{ordered}</>
+    return ordered
   }
   return wrappers.browser(Native)
 }

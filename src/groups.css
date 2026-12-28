@@ -197,3 +197,36 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 }
 .wo-tree [data-edge=before]::before { top: -1px; }
 .wo-tree [data-edge=after]::before { bottom: -1px; }
+
+/* 分区共用原生侧栏滚动区域。仅当前分区的标题吸顶，滚动长列表时仍可直接折叠。 */
+.wo-section-heading {
+  display: flex;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dsw-specific-sidebar-fill);
+  color: var(--dsw-alias-label-tertiary);
+}
+.wo-section-heading > button:first-child {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 var(--dsh-sidebar-row-padding);
+  gap: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  cursor: pointer;
+}
+.wo-section-heading > button:first-child:hover { color: var(--dsw-alias-label-primary); }
+.wo-section-heading > button[aria-expanded=true] svg { transform: rotate(90deg); }
+[data-wo-section] .wo-selection { top: 34px; }
+[data-wo-section] [data-row-key] { scroll-margin-top: 34px; }
+[data-wo-section]:not(:last-child) [role=tree] { padding-bottom: 6px; }

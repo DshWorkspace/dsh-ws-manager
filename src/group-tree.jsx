@@ -1,9 +1,9 @@
 import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { dropPosition, groupView, recentWorkspaceLabels, visibleNodes } from './group-view.js'
+import { dropPosition, groupView, visibleNodes } from './group-view.js'
 import { archiveActions } from './group-menu.jsx'
-import { CopyMark, GroupHeader, SessionRow, WorkspaceHeader } from './group-rows.jsx'
-import { recentSessionList, useRecentDrafts } from './recent-drafts.jsx'
-import { useSidebarOrder } from './sidebar-browsing.jsx'
+import { CopyMark, GroupHeader, WorkspaceHeader } from './group-rows.jsx'
+import { useRecentDrafts } from './recent-drafts.jsx'
+import { renderSessionSection, useSessionSection } from './session-section.jsx'
 
 function useSelection(groups, multi, visible) {
   const [selection, setSelection] = useState([])
@@ -148,51 +148,13 @@ export function GroupStatus({ groups, state, t }) {
     {state.failed && <button type="button" onClick={groups.connect}>{t('retry')}</button>}</div>
 }
 
-// 只在原生树内投影最近会话的成员顺序，不登记工作区。未分组分区在没有成员时会消失，
-// 固定的分区让空列表、折叠和展开共用同一个标题和间距，布局和动画仍交给整棵树。
-function useRecentSection(Tree, native, recent, current) {
-  const ids = recent.map(item => item.id)
-  const tree = Tree({ ...native, list: recentSessionList(native.list, ids, current), workspaces: [{ workspaceId: 'recent', sessionIds: ids }],
-    rowState: { ...native.rowState, pinnedSessionIds: [] }, groupExpansion: { recent: true }, nestWorkspaces: false,
-    revealSessionId: undefined, setGroupExpanded() {} })
-  const list = tree.props.children[1]
-  let section = list.props.children[1][0]
-  const [header, nested, rows, overflow] = section?.props.children ?? []
-  const manual = useRef()
-  const automatic = useRef(false)
-  const last = rows?.at(-1)?.props
-  const node = last?.node
-  // 原生分页只增不减。末行失去自动展示条件时，让 DSH 重新核算还需露出的行。
-  const attention = node && !node.blank && (node.running || node.runningSubagentCount > 0
-    || node.pendingInteraction || node.completed || node.id === last.currentId)
-  useLayoutEffect(() => {
-    if (!recent.length) manual.current = undefined
-    if (!recent.length || (automatic.current && !attention)) {
-      header?.props.dropWatermarks(key => key === 'recent')
-      manual.current?.()
-    }
-    automatic.current = attention
-  })
-  if (overflow) {
-    // 原生展开操作写入点击时确定的绝对条数（含全部展开）。只需保留最后一次，重算时恢复手动范围。
-    const toggle = () => {
-      manual.current = overflow.props['aria-expanded'] ? undefined : overflow.props.onClick
-      automatic.current = false
-      overflow.props.onClick()
-    }
-    section = cloneElement(section, {}, header, nested, rows, cloneElement(overflow, { onClick: toggle }))
-  }
-  return [section, list.props.resetKey]
-}
-
 /** 用位置 ID 隔开原生树中的会话拖动与“显示更多”。发往来源的操作换回真实工作区 ID。 */
-export function GroupTree({ Tree, native: props, preferences, state, t, sessions }) {
+export function GroupTree({ Tree, native, preferences, state, t, sessions, browsing, current }) {
   const { groups } = preferences
   const locale = preferences.locale.getSnapshot()
   const { expansion, multi, reveal } = state
-  const { native, browsing, current, marker: sidebarMarker } = useSidebarOrder(props, preferences, state.order)
   const onlyArchived = native.rowState.archivedFilter === 'only' || state.workspaceFilter === 'only'
-  const drafts = useRecentDrafts(sessions, native.list, current, !onlyArchived
+  const drafts = useRecentDrafts(sessions, native.list, current, !state.separate && !onlyArchived
     && state.tree.nodes.some(node => node.id === 'sessions' && node.shown))
   const { roots, accounts, projected, recent, index } = groupView(native, preferences, state, drafts, browsing)
   const container = useRef(null)
@@ -210,7 +172,8 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
   const byId = new Map(sections.map(section => [section.key, section]))
   const visible = visibleNodes(roots, byId, onlyArchived)
   const showRecent = visible.some(item => item.id === 'sessions' && item.open)
-  const [recentSection, recentReset] = useRecentSection(Tree, source, showRecent ? recent : [], current)
+  const recentIds = showRecent ? recent.map(item => item.id) : []
+  const [recentSection, recentTree] = useSessionSection(Tree, { ...source, revealSessionId: undefined }, 'recent', recentIds, current)
   const { ids, select, hold } = useSelection(groups, multi, visible)
   const { marker, handlers } = useTreeDrag(visible, groups, state)
   const rowKeys = []
@@ -218,7 +181,7 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
   // 仅成员和折叠状态变化需要重新发布，跳过状态指示、拖动和多选引起的重绘。
   useLayoutEffect(() => {
     preferences.setGroupRows({ visible, recent })
-  }, [preferences, state.tree, expansion, props.workspaces, native.list, drafts,
+  }, [preferences, state.tree, expansion, native.workspaces, native.list, drafts,
     native.rowState.archivedFilter, native.rowState.archivedSessionIds])
   useLayoutEffect(() => () => preferences.setGroupRows(null), [preferences])
 
@@ -228,30 +191,16 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
     const next = { ...expansion }
     for (let id = target?.workspaceId; id; id = index.get(id)?.parent) next[id] = true
     if (Object.keys(next).some(id => expansion[id] !== next[id])) groups.patch({ expansion: next })
-  }, [native.revealSessionId, props.workspaces, state.tree])
+  }, [native.revealSessionId, native.workspaces, state.tree])
   useLayoutEffect(() => {
     if (!reveal) return
     container.current.querySelector('[data-position="' + reveal + '"]')?.scrollIntoView({ block: 'nearest' })
     groups.patch({ reveal: undefined })
   }, [reveal, groups])
 
-  // 原生分区直接包含标题、会话和展开按钮。只有分区本身有层级，行距由 DSH 控制。
   function sessionSection(section, heading, item) {
-    const [, , sessions, overflow] = section.props.children
-    const details = section === recentSection && item.open ? new Map(recent.map((item, i) => [item.id, i])) : null
-    // 原生分页会把当前草稿提到最前，分页后还原最近列表已确定的显示顺序。
-    const ordered = details ? sessions.toSorted((a, b) => details.get(a.key) - details.get(b.key)) : sessions
-    const labels = details && recentWorkspaceLabels(native.workspaces, ordered.map(element => element.key))
-    const children = ordered.map((element, i) => {
-      const rowKey = 'session:' + section.key + ':' + element.key
-      rowKeys.push(rowKey)
-      return <SessionRow key={rowKey} locale={locale} element={element} rowKey={rowKey} recent={details && recent[details.get(element.key)].recent}
-        draft={details && drafts.get(element.key)?.input} workspace={labels?.[i]} native={native} groups={groups} t={t}/>
-    })
-    const content = details && !details.size ? <div className="wo-empty">{t('emptySessions')}</div> : children
-    if (overflow) rowKeys.push(overflow.props['data-row-key'])
-    return cloneElement(section, { key: item?.id ?? section.key, 'data-wo-recent': details ? true : undefined,
-      style: { '--dsh-workspace-indent': (item?.depth ?? 0) * 12 + 'px' } }, heading, content, overflow)
+    const members = section === recentSection && item.open ? recent : undefined
+    return renderSessionSection(section, heading, item, rowKeys, native, preferences, t, members, drafts)
   }
 
   function workspace(section, item) {
@@ -300,10 +249,9 @@ export function GroupTree({ Tree, native: props, preferences, state, t, sessions
   })
   if (byId.has('')) rows.push(workspace(byId.get('')))
   if (!rows.length) rowKeys.push('empty')
-  const resetKey = JSON.stringify([list.props.resetKey, recentReset])
+  const resetKey = JSON.stringify([list.props.resetKey, recentTree.props.children[1].props.resetKey])
 
   return <div className="wo-tree" ref={container}>
-    {sidebarMarker}
     {!state.online && <GroupStatus groups={groups} state={state} t={t}/>}
     {multi && <SelectionBar groups={groups} ids={ids} t={t}/>}
     {cloneElement(tree, {}, cloneElement(list, { rowKeys, resetKey }, rows.length ? rows : empty))}

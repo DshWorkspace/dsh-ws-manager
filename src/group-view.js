@@ -41,7 +41,7 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
   for (const node of tree.nodes) {
     const entry = catalog.get(node.key)
     if (node.kind === 'smart') {
-      if (!node.shown || archived || state.workspaceFilter === 'only') continue
+      if (state.separate || !node.shown || archived || state.workspaceFilter === 'only') continue
       if (node.id === 'sessions' && state.workspacesOnly) continue
       if (node.id === 'projects') {
         for (const [key, { row, item }] of catalog) {
@@ -64,7 +64,9 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
         const owners = running?.size > 1 ? workspaceOwners(workspaces, running) : undefined
         if (browsing) recent = browsing.sessions('recent', recent, item => item.id, owners)
       }
-    } else if (node.kind !== 'group' && !entry) continue
+      // 独立的最近列表只读取成员，不继承所在父分组的折叠或同级排序。
+      if (state.shortcuts) continue
+    } else if (state.shortcuts || (node.kind !== 'group' && !entry)) continue
     add({ ...node, archived: entry?.item.archived, row: entry?.row, time: entry?.time })
   }
   function arrange(parent) {
@@ -79,12 +81,15 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
       rows.push(item)
     }
     const updated = order === 'updated' || parent === 'projects'
-    rows.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)
-      || (updated && !a.pinned ? b.time - a.time : 0))
+    // 分区布局中按时间查找工作区时，原行置顶只影响快捷入口。组和副本仍是局部置顶。
+    const fixedPin = item => !!item.pinned && !(state.separate && updated && item.kind === 'workspace')
+    rows.sort((a, b) => Number(fixedPin(b)) - Number(fixedPin(a))
+      || (updated && !fixedPin(a) ? b.time - a.time : 0))
     if (!updated || !browsing) return rows
-    const fixed = rows.filter(item => item.pinned).length
+    const fixed = rows.filter(fixedPin).length
     return browsing.keep('group:' + parent, rows, item => item.id, fixed)
   }
+  if (state.shortcuts) return { projects: arrange('projects'), recent }
   const roots = arrange(null)
   if (state.workspacesOnly) return { roots, accounts }
   // 原行优先，确保原生搜索定位不落到副本。尚待补齐的目录仍须参与原生会话归属核算。

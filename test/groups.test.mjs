@@ -226,6 +226,28 @@ test('拖放保持置顶分区，隐藏的兄弟与离线目录保留，迟到�
   assert.ok(original('offline'))
 })
 
+test('拆分最近列表不改变嵌套位置，按时间的工作区不被旧置顶挤到后面', () => {
+  const model = setup('old', 'current')
+  const group = model.run({ type: 'create', parent: null, title: 'Folder' })
+  model.run({ type: 'pin', id: model.original('old').id, pinned: true })
+  for (const id of ['projects', 'sessions']) {
+    model.run({ type: 'smart', id, shown: true })
+    model.run({ type: 'move', ids: [id], parent: group })
+  }
+  const data = { workspaces: [{ workspaceId: 'old', sessionIds: ['a'] }, { workspaceId: 'current', sessionIds: ['b'] }],
+    list: { ids: ['a', 'b'], byId: { a: { updatedAt: 15 }, b: { updatedAt: 30 } } }, rowState: { archivedSessionIds: [] } }
+  const state = { tree: model.tree, order: 'updated', expansion: { [group]: false } }
+  const split = groupView(data, model, { ...state, separate: true })
+  assert.equal(split.index.get(group).children.length, 0)
+  assert.deepEqual(split.roots.filter(item => item.row).map(item => item.key), ['current', 'old'])
+  const shortcuts = groupView(data, model, { ...state, shortcuts: true })
+  assert.deepEqual(shortcuts.projects.map(item => item.row.workspaceId), ['current', 'old'])
+  assert.deepEqual(shortcuts.recent.map(item => item.id), ['b', 'a'])
+  const original = groupView(data, model, state)
+  assert.equal(original.roots[0].key, 'old')
+  assert.equal(original.index.get(group).children.length, 2)
+})
+
 test('智能组起点、关闭后更新、移除与恢复、归档和来源筛选独立于副本和工作区创建时间', () => {
   const model = setup('w', 'other')
   const { run, original } = model

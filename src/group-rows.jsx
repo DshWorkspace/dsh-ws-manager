@@ -53,7 +53,7 @@ function menus(props, decorate, extra, onDismiss, label) {
 function styleDismiss(button) {
   if (!button) return
   const menu = button.parentElement.querySelector('[data-context-menu-trigger]')
-    ?? button.closest('.wo-tree').querySelector('.wo-group [data-context-menu-trigger]')
+    ?? button.closest('.wo-tree').querySelector('.wo-group [data-context-menu-trigger], [data-context-menu-trigger]')
   if (menu) button.className = menu.className
 }
 
@@ -137,7 +137,7 @@ export function OrderedHeader({ header, locale }) {
 function sameHeader(before, after) {
   const { item } = before
   return before.locale === after.locale && before.t === after.t
-    && before.groups === after.groups && before.selection === after.selection
+    && before.groups === after.groups && before.selection === after.selection && before.expand === after.expand
     && item.id === after.item.id && item.kind === after.item.kind && item.pinned === after.item.pinned
     && item.archived === after.item.archived
     && item.row.workspaceId === after.item.row.workspaceId && item.row.preview === after.item.row.preview
@@ -146,9 +146,10 @@ function sameHeader(before, after) {
     && sameHeaderProps(before.header, after.header, true)
 }
 
-export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, groups, selection, t }) {
+export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, groups, selection, t, expand = groups.expand }) {
   const { id, pinned, recent, row } = item
-  const decorate = target => target && ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id, selection }) } })
+  const decorate = target => item.kind === 'pinned' ? target
+    : target && ({ ...target, value: { ...target.value, ...(recent ? { recent } : { treeNode: id, selection }) } })
   const dismiss = recent && dismissAction(groups, recent, t)
   // 缓存预览没有原生操作按钮。等正式工作区到达后再挂载依赖这些按钮定位的图钉。
   const actions = dismiss ? <Dismiss action={dismiss}/> : !row.preview &&
@@ -160,7 +161,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({ header, item, gro
       key: item.kind === 'workspace' ? row.workspaceId : id },
     dropWatermarks: () => header.props.dropWatermarks(key => key === id),
     drag: undefined,
-    setGroupExpanded: (_, expanded) => groups.expand(id, expanded),
+    setGroupExpanded: (_, expanded) => expand(id, expanded),
   })
 }, sameHeader)
 
@@ -207,7 +208,8 @@ const SessionContent = memo(function SessionContent({ element, rowKey, recent, d
   const action = recent && dismissAction(groups, recent, t)
   const dismiss = action && <Dismiss action={action}/>
   const label = workspace?.position === 'continuation' ? undefined : workspace
-  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }), dismiss, action.run, label) : {}
+  const extra = recent ? menus(props, target => ({ kind: 'recentSession', value: { target, recent } }), dismiss, action.run, label)
+    : label ? menus(props, target => target, null, undefined, label) : {}
   if (recent) {
     // 原生行内快捷操作和右键菜单分别注册。最近会话仍可归档，不能置顶或拖动。
     extra.renderSlot = (name, owner, options) => props.renderSlot(name, owner,

@@ -16,7 +16,7 @@ const workspaceFilters = [
 ]
 
 /** 只在插件内部选择逻辑树。原生菜单仍处理自身三个选项、会话排序和来源筛选。 */
-export function groupMenu(menu, preferences, orderBy, t) {
+export function groupMenu(menu, preferences, orderBy, t, scope = 'original') {
   const { groups } = preferences
   const { grouped, tree, online, workspaceFilter } = groups.getSnapshot()
   const items = menu.items.flatMap(item => item.id === 'flat'
@@ -32,13 +32,25 @@ export function groupMenu(menu, preferences, orderBy, t) {
   selectedIds.push('workspaces/' + workspaceFilter)
   if (grouped) {
     selectedIds.push('groups')
-    items.splice(items.findIndex(item => item.id === 'groups') + 1, 0,
+    if (scope === 'original') items.splice(items.findIndex(item => item.id === 'groups') + 1, 0,
       { type: 'separator', id: 'groups-separator' },
       { type: 'label', id: 'groups-label', text: t('groupOptions') },
       ...['projects', 'sessions'].map(id => ({ id, label: t(id), disabled: !online })))
     for (const item of tree?.nodes ?? []) if (item.shown) selectedIds.push(item.id)
   }
-  return { items, selectedIds, onSelect(id) {
+  // 分区模式把分组方式和两种目录排序移入工作区标题，来源及归档筛选仍对所有分区生效。
+  const workspaceIds = ['group-by', ...nativeViews, 'groups', 'order-by-separator', 'order-by', 'manual', 'updated']
+  const workspaceItem = item => workspaceIds.includes(item.id) || item.id.startsWith('workspace-order/')
+  const visible = scope === 'workspace' ? items.filter(item => workspaceItem(item) && item.id !== 'flat')
+    : scope === 'global' ? items.filter(item => !workspaceItem(item)) : items
+  if (scope !== 'workspace') visible.unshift({ id: 'sidebar-layout', label: t('layout') },
+    ...(scope === 'original' ? [{ type: 'separator', id: 'layout-separator' }] : []))
+  return { items: visible, selectedIds, onSelect(id) {
+    if (id === 'sidebar-layout') {
+      menu.onClose()
+      preferences.layoutDialog.set(true)
+      return
+    }
     if (nativeViews.includes(id)) {
       if (grouped) groups.leave(orderBy)
       return menu.onSelect(id)

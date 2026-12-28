@@ -4,6 +4,7 @@ import { groupSubscription } from './group-subscription.js'
 import { restoreOnUse } from './workspace-archive.js'
 import { workspacePreferences } from './preferences.js'
 import { withWorkspaceOrder } from './sidebar.jsx'
+import { LayoutDialog } from './section-options.jsx'
 import { withWorkspacePicker } from './workspace-picker.jsx'
 
 const sidebar = 'sidebar.workspaces'
@@ -12,6 +13,11 @@ const locale = 'dsh-ws-manager'
 const workspaceMenu = 'workspace-order.pin'
 const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
+    layout: '侧栏布局', classic: '原布局', separate: '分区布局', pinned: '置顶', allSessions: '全部会话', workspaces: '工作区',
+    sectionOptions: '{name}选项', insideOrder: '工作区内的会话排序', both: '两者', pinTypes: '置顶内容', chats: '会话',
+    up: '上移{name}', down: '下移{name}', emptyPins: '还没有置顶项', noSessions: '暂无会话',
+    sectionsHint: '至少保留工作区或全部会话。最近列表的开关与同一 Host 上的设备共享。',
+    globalSections: '跳转到分区',
     pinProject: '置顶当前项目', unpinProject: '取消置顶当前项目',
     moveProject: '移动当前项目到分组', copyProject: '创建当前项目副本到',
     archive: '归档工作区', unarchive: '取消归档工作区', archived: '工作区已归档',
@@ -30,6 +36,11 @@ const labels = {
     emptyProjects: '这里会显示之后有新活动的项目', emptySessions: '这里会显示之后有新活动的会话',
   },
   en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace',
+    layout: 'Sidebar layout', classic: 'Original', separate: 'Sections', pinned: 'Pinned', allSessions: 'All sessions', workspaces: 'Workspaces',
+    sectionOptions: '{name} options', insideOrder: 'Sessions in workspaces', both: 'Both', pinTypes: 'Pinned items', chats: 'Sessions',
+    up: 'Move {name} up', down: 'Move {name} down', emptyPins: 'No pinned items yet', noSessions: 'No sessions',
+    sectionsHint: 'Keep Workspaces or All sessions enabled. Recent list switches are shared across devices on this Host.',
+    globalSections: 'Go to section',
     pinProject: 'Pin current project', unpinProject: 'Unpin current project',
     moveProject: 'Move current project to group', copyProject: 'Create copy of current project in',
     archive: 'Archive workspace', unarchive: 'Unarchive workspace', archived: 'Archived workspace',
@@ -79,7 +90,7 @@ export async function apply(ctx) {
   registerGroupMenus(ctx, groups, t)
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: locale, locale, inject: () => ({ groups }),
-  }, GroupDialog))
+  }, () => <><GroupDialog groups={groups} t={t}/><LayoutDialog preferences={preferences} t={t}/></>))
   ctx.effect(() => ctx.contextMenus.register({
     id: workspaceMenu, target: 'workspace', order: 50,
     observe: () => [preferences, groups, ctx.locale],

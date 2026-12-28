@@ -3,6 +3,7 @@ import { checkWorkspaceActions, openPluginSwitch, testGroups } from './group-web
 import { testSubscriptions } from './subscriptions-web.mjs'
 import { testArchive } from './archive-web.mjs'
 import { testPicker } from './picker-web.mjs'
+import { testSections } from './sections-web.mjs'
 import { testSessionTabs } from './tab-web.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -95,7 +96,7 @@ try {
     env.DSH_CODEX_SOCKET = join(home, 'offline.sock')
   }
   await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', ...plugins, '--store-dir', join(home, 'pnpm-store')],
-    { env, cwd: home, timeout: 45_000 })
+    { env: codex ? { ...env, pnpm_config_ignore_scripts: 'true' } : env, cwd: home, timeout: 45_000 })
   if (codex) {
     const folder = join(home, 'profiles', 'web', 'dsh-codex')
     await mkdir(folder, { recursive: true })
@@ -133,7 +134,9 @@ try {
     await page.keyboard.press('Escape')
   }
   await button('Continue').click()
-  if (process.argv.includes('--subscriptions')) {
+  if (process.argv.includes('--sections')) {
+    await testSections(page, button, codex, errors)
+  } else if (process.argv.includes('--subscriptions')) {
     await testSubscriptions(page, url, errors)
   } else if (process.argv.includes('--picker')) {
     await testPicker(browser, page, url, errors, codex, workspaceIds.length === 1)

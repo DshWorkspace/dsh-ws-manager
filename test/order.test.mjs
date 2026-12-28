@@ -4,6 +4,7 @@ import { orderWorkspaces, preferenceKey, reconcilePins, migratePreferences } fro
 import { workspaceOrderMenu } from '../src/menu.js'
 import { runningSessions, sidebarOrder } from '../src/sidebar-order.js'
 import { pickerRows } from '../src/picker-rows.js'
+import { mergeSessionOrder, sectionSessions } from '../src/section-order.js'
 
 function session(id, updatedAt, fields) {
   return { id, updatedAt, retainedBy: {}, ...fields }
@@ -20,6 +21,24 @@ function list(...sessions) {
 function ids(rows) {
   return rows.map(row => row.workspaceId)
 }
+
+test('跨项目全部会话保留历史、未分组和当前草稿，切回时间排序不使用手动排列', () => {
+  const data = list(session('old', 1), session('new', 7), session('loose', 4),
+    session('draft', 2, { blank: true, retainedBy: { mainView: 1 } }), session('hidden', 20, { blank: true }),
+    session('child', 55, { origin: 'subagent' }), session('side', 60, { origin: 'side' }))
+  const saved = { order: 'manual', ids: ['old', 'loose', 'new'] }
+  const rows = state => sectionSessions(data, 'draft', state, sidebarOrder())
+  assert.deepEqual(rows(saved), ['draft', 'old', 'loose', 'new'])
+  assert.deepEqual(rows({ ...saved, order: 'updated' }), ['draft', 'new', 'loose', 'old'])
+  assert.deepEqual(saved.ids, ['old', 'loose', 'new'])
+})
+
+test('分区手动拖动不重排不可见的来源，追加新成员后保留全部槽位', () => {
+  const before = ['a', 'hidden', 'b', 'offline']
+  const after = mergeSessionOrder(before, ['b', 'new', 'a'])
+  assert.deepEqual(after, ['b', 'hidden', 'new', 'offline', 'a'])
+  assert.deepEqual(mergeSessionOrder(after, ['b', 'new', 'a']), after)
+})
 
 test('选择器按同级活动排序，等价目录的归属由来源顺序决定，隐藏父级后子目录仍可选', () => {
   const items = ['/a', '/a/', '/a/b', '/a/b/c', '/d'].map((path, i) => ({ ...row(String(i), String(i)), path }))
