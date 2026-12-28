@@ -39,8 +39,9 @@ async function checkSectionHeadings(page, area) {
     return result
   }), dual)
   const idle = await metrics()
+  const dualIdle = await metrics(true)
   assert.equal(idle.length, 5)
-  for (const rows of [idle, await metrics(true)]) {
+  for (const rows of [idle, dualIdle]) {
     const settings = rows.find(row => row.id === 'workspaces')
     for (const row of rows) {
       assert.equal(row.opacity, '0', row.id + ' 鼠标移出后手柄应隐藏')
@@ -60,6 +61,8 @@ async function checkSectionHeadings(page, area) {
     assert.equal(hovered.opacity, '1')
     assert.deepEqual(hovered.grip, row.grip)
     assert.equal(hovered.label, row.label)
+    assert.deepEqual(hovered.badge, row.badge, row.id + ' 悬停时运行计数应保持原位')
+    assert.deepEqual((await metrics(true))[i].badge, dualIdle[i].badge, row.id + ' 悬停时未读和运行计数应保持原位')
     await grip.click()
     await page.mouse.move(840, 400)
     assert.equal(await grip.evaluate(el => getComputedStyle(el).opacity), '0', '鼠标焦点不应留下手柄')
@@ -195,6 +198,8 @@ export async function testSectionSync(page, button, finish) {
   if (await project('Sibling').getAttribute('aria-expanded') === 'true') await project('Sibling').click()
   await page.mouse.move(840, 400)
   await running(project('Sibling')).waitFor()
+  await project('Sibling').hover()
+  assert.ok(await running(project('Sibling')).isHidden(), '普通工作区行悬停时仍为操作按钮让位')
   for (const [key, title] of [['pinned', 'Pinned'], ['workspaces', 'Workspaces'], ['allSessions', 'All sessions'],
     ['projects', 'Recent projects'], ['sessions', 'Recent sessions']]) {
     await button(title, section(key)).click()
@@ -238,6 +243,8 @@ export async function testSectionSync(page, button, finish) {
   await gone(unread(area).first())
   await option('Hide archived')
   await unread(section('sessions')).waitFor()
+  await button('Recent sessions', section('sessions')).hover()
+  assert.ok(await unread(section('sessions')).isVisible(), '悬停分区标题时应保留未读计数')
   await button('Recent sessions', section('sessions')).click()
   await section('sessions').locator('[data-row-key="session:recent:' + id + '"]').click()
   await gone(unread(area).first())
