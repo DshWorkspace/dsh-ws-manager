@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { fixedPin } from './order.js'
 
 const id = z.string().min(1)
 const parent = id.nullable()
@@ -26,6 +27,7 @@ const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('order'), order }),
   z.object({ type: z.literal('expand'), id: z.string(), expanded: z.boolean() }),
   z.object({ type: z.literal('smart'), id: smart, shown: z.boolean() }),
+  z.object({ type: z.literal('startRecent'), id: smart }),
   z.object({ type: z.literal('dismiss'), id: smart, ...member }),
   z.object({ type: z.literal('dismissSessions'), items: z.array(z.object(member)).min(1) }),
   z.object({ type: z.literal('pin'), id, pinned: z.boolean() }),
@@ -35,7 +37,8 @@ const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('delete'), id }),
   z.object({ type: z.literal('copy'), id, ...placement }),
   z.object({ type: z.literal('move'), ids: z.array(id).min(1), ...placement,
-    drag: z.boolean().optional(), anchor: id.optional(), after: z.boolean().optional() }),
+    drag: z.boolean().optional(), anchor: id.optional(), after: z.boolean().optional(),
+    workspacePinsFirst: z.boolean().optional(), visibleMove: z.boolean().optional() }),
 ])
 
 function entry(kind, parent, created, fields) {
@@ -162,16 +165,18 @@ export function changeGroups(previous, input, now = Date.now()) {
       if (op.id === '') tree.looseExpanded = op.expanded
       else lookup(op.id).expanded = op.expanded
       break
+    case 'startRecent':
     case 'smart': {
       const item = lookup(op.id)
-      item.shown = op.shown
-      if (op.shown) item.since ??= now
+      // 独立分区只需共享起点和移除记录，不能改变原布局和标签联动。
+      if (op.type === 'smart') item.shown = op.shown
+      if (op.type === 'startRecent' || op.shown) item.since ??= now
       break
     }
     case 'dismiss':
     case 'dismissSessions': {
       const item = lookup(op.type === 'dismiss' ? op.id : 'sessions')
-      requireValid(item.shown)
+      requireValid(op.type === 'dismiss' ? item.since !== undefined : item.shown)
       // 一次批量关闭共用同一修订和 Host 时间，逐项保留已知的最新活动界限。
       for (const { key, activity } of op.type === 'dismiss' ? [op] : op.items) {
         item.removed[key] = Math.max(now, activity, item.removed[key] ?? 0)
@@ -240,12 +245,14 @@ export function changeGroups(previous, input, now = Date.now()) {
       if (op.drag && moving.every(item => item.parent === destinationId)) {
         const siblings = rows => rows.filter(item => item.parent === destinationId)
         const before = siblings(nodes)
-        if (siblings(remaining).every((item, i) => item === before[i])) break
+        const unchanged = siblings(remaining).every((item, i) => item === before[i])
+        if (!(op.visibleMove ?? !unchanged)) break
         // 置顶区始终沿用手动顺序，调整它不切换普通区的排序方式。
-        if (moving.some(item => !item.pinned)) {
+        if (moving.some(item => !fixedPin(item, op.workspacePinsFirst))) {
           tree.order = 'manual'
           reordered = true
         }
+        if (unchanged) break
       }
       for (const item of moving) {
         item.parent = destinationId
@@ -256,7 +263,7 @@ export function changeGroups(previous, input, now = Date.now()) {
       break
     }
   }
-  if (JSON.stringify(tree) === JSON.stringify(previous)) return { tree: previous }
+  if (JSON.stringify(tree) === JSON.stringify(previous)) return { tree: previous, reordered }
   tree.revision++
   return { tree, reveal, reordered }
 }

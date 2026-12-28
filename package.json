@@ -23,6 +23,7 @@
     "locale/",
     "src/host.js",
     "src/groups.js",
+    "src/order.js",
     "src/group-subscription.js",
     "dist/",
     "cordis.patch.yml",

@@ -226,6 +226,52 @@ test('拖放保持置顶分区，隐藏的兄弟与离线目录保留，迟到�
   assert.ok(original('offline'))
 })
 
+test('混排时拖动带图钉的工作区按真实落点调序，分组和副本仍有局部置顶区', () => {
+  const model = setup('a', 'b', 'c')
+  const { run, original } = model
+  const b = original('b').id
+  const folder = run({ type: 'create', parent: null, title: 'Folder' })
+  const copy = run({ type: 'copy', id: b, parent: null })
+  for (const id of [b, folder, copy]) run({ type: 'pin', id, pinned: true })
+  run({ type: 'order', order: 'updated' })
+  const byId = { a: { updatedAt: 30 }, b: { updatedAt: 20 }, c: { updatedAt: 10 } }
+  const data = { workspaces: Object.keys(byId).map(workspaceId => ({ workspaceId, sessionIds: [workspaceId] })),
+    list: { ids: Object.keys(byId), byId }, rowState: { archivedSessionIds: [] } }
+  const render = () => groupView(data, model, { tree: model.tree, order: model.tree.order, expansion: {},
+    separate: true, workspacePinsFirst: false }).roots
+  const visible = render()
+  assert.deepEqual(visible.map(item => item.id), [folder, copy, original('a').id, b, original('c').id])
+  const drop = dropPosition(visible, [b], visible.at(-1), .85, false)
+  assert.equal(drop.anchor, original('c').id)
+  assert.equal(drop.after, true)
+  run({ type: 'move', ids: [b], drag: true, ...drop, workspacePinsFirst: false })
+  assert.equal(model.tree.order, 'manual')
+  assert.equal(original('b').pinned, true)
+  assert.deepEqual(render().slice(2).map(item => item.key), ['a', 'c', 'b'])
+  run({ type: 'order', order: 'updated' })
+  run({ type: 'move', ids: [folder], drag: true, parent: null, anchor: copy, after: true, workspacePinsFirst: false })
+  assert.equal(model.tree.order, 'updated')
+  run({ type: 'move', ids: [b], drag: true, parent: folder, workspacePinsFirst: false })
+  assert.equal(model.tree.order, 'updated')
+})
+
+test('按活动混排时，落点恰好等于保存位置仍须切到手动，落回屏幕原位则保持活动排序', () => {
+  const model = setup('a', 'b', 'c')
+  const { run, original } = model
+  const b = original('b').id
+  run({ type: 'pin', id: b, pinned: true })
+  run({ type: 'order', order: 'updated' })
+  const visible = ['b', 'a', 'c'].map(original)
+  const drop = fraction => dropPosition(visible, [b], visible[1], fraction, false)
+  const move = fraction => run({ type: 'move', ids: [b], drag: true, workspacePinsFirst: false, ...drop(fraction) })
+  const before = model.tree
+  move(.1)
+  assert.equal(model.tree, before)
+  move(.9)
+  assert.equal(model.tree.order, 'manual')
+  assert.deepEqual(model.nodes.map(item => item.key), before.nodes.map(item => item.key))
+})
+
 test('拆分最近列表不改变嵌套位置，按时间的工作区不被旧置顶挤到后面', () => {
   const model = setup('old', 'current')
   const group = model.run({ type: 'create', parent: null, title: 'Folder' })
@@ -237,15 +283,45 @@ test('拆分最近列表不改变嵌套位置，按时间的工作区不被旧�
   const data = { workspaces: [{ workspaceId: 'old', sessionIds: ['a'] }, { workspaceId: 'current', sessionIds: ['b'] }],
     list: { ids: ['a', 'b'], byId: { a: { updatedAt: 15 }, b: { updatedAt: 30 } } }, rowState: { archivedSessionIds: [] } }
   const state = { tree: model.tree, order: 'updated', expansion: { [group]: false } }
-  const split = groupView(data, model, { ...state, separate: true })
+  const split = groupView(data, model, { ...state, separate: true, workspacePinsFirst: false })
   assert.equal(split.index.get(group).children.length, 0)
   assert.deepEqual(split.roots.filter(item => item.row).map(item => item.key), ['current', 'old'])
-  const shortcuts = groupView(data, model, { ...state, shortcuts: true })
+  const shortcuts = groupView(data, model, { ...state, shortcuts: ['projects', 'sessions'] })
   assert.deepEqual(shortcuts.projects.map(item => item.row.workspaceId), ['current', 'old'])
   assert.deepEqual(shortcuts.recent.map(item => item.id), ['b', 'a'])
   const original = groupView(data, model, state)
   assert.equal(original.roots[0].key, 'old')
   assert.equal(original.index.get(group).children.length, 2)
+})
+
+test('独立最近分区只建立共享起点，移除不依赖原布局开关，标签批量移除仍须启用联动', () => {
+  const model = setup('w')
+  const { run, sessionKey } = model
+  const data = { workspaces: [{ workspaceId: 'w', sessionIds: ['old', 'new'] }],
+    list: { ids: ['old', 'new'], byId: { old: { updatedAt: 18 }, new: { updatedAt: 25 } } },
+    rowState: { archivedSessionIds: [] } }
+  const render = shortcuts => groupView(data, model, { tree: model.tree, order: 'manual', expansion: {}, shortcuts })
+  const dismiss = { type: 'dismiss', id: 'sessions', key: sessionKey('new'), activity: 25 }
+  assert.throws(() => run(dismiss), InvalidChange)
+  for (const id of ['sessions', 'projects']) {
+    run({ type: 'startRecent', id }, 20)
+    const started = model.tree
+    run({ type: 'startRecent', id }, 30)
+    assert.equal(model.tree, started)
+    assert.equal(model.nodes.find(node => node.id === id).shown, false)
+  }
+  assert.deepEqual(render().roots.map(item => item.key), ['w'])
+  assert.deepEqual(render(['sessions']).recent.map(item => item.id), ['new'])
+  assert.deepEqual(render(['projects']).projects.map(item => item.row.workspaceId), ['w'])
+  assert.throws(() => run({ type: 'dismissSessions', items: [dismiss] }), InvalidChange)
+  run(dismiss, 33)
+  assert.deepEqual(render(['sessions']).recent, [])
+  run({ type: 'smart', id: 'sessions', shown: true }, 40)
+  assert.equal(render().index.get('sessions').since, 20)
+  assert.deepEqual(render().recent, [])
+  data.list.byId.new.updatedAt = 42
+  assert.deepEqual(render().recent.map(item => item.id), ['new'])
+  assert.deepEqual(render(['projects']).recent, [])
 })
 
 test('智能组起点、关闭后更新、移除与恢复、归档和来源筛选独立于副本和工作区创建时间', () => {

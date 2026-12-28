@@ -49,10 +49,15 @@ export function workspaceTime(row, activity) {
   return latestActivity(row, activity) || Math.max(0, Date.parse(row.createdAt) || 0)
 }
 
+/** 逻辑树显示、落点和 Host 调序共用同一分段规则。组和副本只在当前位置置顶。 */
+export function fixedPin(item, workspacePinsFirst = true) {
+  return !!item.pinned && (workspacePinsFirst || item.kind !== 'workspace')
+}
+
 /** 按工作区活动及置顶给出显示顺序，原生树仍以来源顺序建立父子关系及拖放锚点。 */
-export function orderWorkspaces(rows, list, archivedSessionIds, { orderBy = 'updated', pinned = [] }) {
-  if (orderBy === 'manual' && !pinned.length) return rows
-  const pins = new Set(pinned)
+export function orderWorkspaces(rows, list, archivedSessionIds, { orderBy = 'updated', pinned = [] }, workspacePinsFirst = true) {
+  if (orderBy === 'manual' && (!workspacePinsFirst || !pinned.length)) return rows
+  const pins = new Set(workspacePinsFirst ? pinned : [])
   const latest = new Map()
   if (orderBy === 'updated') {
     const activity = sessionActivity(list, archivedSessionIds)

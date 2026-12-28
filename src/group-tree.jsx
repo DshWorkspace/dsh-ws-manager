@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { dropPosition, groupView, visibleNodes } from './group-view.js'
+import { collapsedRows, dropPosition, groupView, visibleNodes } from './group-view.js'
 import { archiveActions } from './group-menu.jsx'
 import { CopyMark, GroupHeader, WorkspaceHeader } from './group-rows.jsx'
 import { useRecentDrafts } from './recent-drafts.jsx'
@@ -90,7 +90,7 @@ function useTreeDrag(visible, groups, state) {
     function position(e) {
       if (!drag.current) return
       const rect = e.currentTarget.getBoundingClientRect()
-      return dropPosition(visible, drag.current.ids, item, (e.clientY - rect.top) / rect.height)
+      return dropPosition(visible, drag.current.ids, item, (e.clientY - rect.top) / rect.height, state.workspacePinsFirst)
     }
     return {
       draggable: !!item,
@@ -121,8 +121,9 @@ function useTreeDrag(visible, groups, state) {
         e.preventDefault()
         const { ids, revision } = drag.current
         end()
-        const { parent, anchor, after } = target
-        groups.submit({ type: 'move', ids, drag: true, parent, anchor, after }, revision)
+        const { parent, anchor, after, visibleMove } = target
+        groups.submit({ type: 'move', ids, drag: true, parent, anchor, after, visibleMove,
+          workspacePinsFirst: state.workspacePinsFirst }, revision)
       },
     }
   }
@@ -180,8 +181,8 @@ export function GroupTree({ Tree, native, preferences, state, t, sessions, brows
 
   // 仅成员和折叠状态变化需要重新发布，跳过状态指示、拖动和多选引起的重绘。
   useLayoutEffect(() => {
-    preferences.setGroupRows({ visible, recent })
-  }, [preferences, state.tree, expansion, native.workspaces, native.list, drafts,
+    preferences.setGroupRows(state.counting ? collapsedRows(visible, recent) : null)
+  }, [preferences, state.counting, state.tree, expansion, native.workspaces, native.list, drafts,
     native.rowState.archivedFilter, native.rowState.archivedSessionIds])
   useLayoutEffect(() => () => preferences.setGroupRows(null), [preferences])
 

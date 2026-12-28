@@ -1,10 +1,29 @@
 import {
-  Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconEllipsisOutlineRegular, Menu,
+  Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconEllipsisOutlineRegular, Menu,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useLayoutEffect, useState } from 'react'
 import { SectionHandle } from './section-handle.jsx'
 
 const pinChoices = ['both', 'workspaces', 'chats']
+
+// 同一份三态偏好用于三种列表。原生子菜单不读取父菜单的 selectedIds，直接标注当前选择。
+export function priorityOption(layout, scope, t) {
+  const id = 'priority/' + scope
+  const selected = layout.pinPriority?.[scope] ?? 'auto'
+  return {
+    id, label: t('pinPriority') + ' · ' + t(selected),
+    submenu: ['auto', 'always', 'never'].map(mode => ({
+      id: id + '/' + mode, label: t(mode), icon: mode === selected ? <IconCheckOutlineRegular/> : undefined,
+    })),
+  }
+}
+
+export function selectPriority(layout, id) {
+  if (!id.startsWith('priority/')) return false
+  const [, scope, mode] = id.split('/')
+  layout.update(state => { state.pinPriority = { ...state.pinPriority, [scope]: mode } })
+  return true
+}
 
 export function setCollapsed(layout, id, collapsed) {
   layout.update(state => {
@@ -48,20 +67,22 @@ export function SidebarSection({ id, visible, preferences, t, options, native, c
   const menu = all || id === 'pinned'
   useMenuBrowsing(open, viewMenu)
   return <section data-wo-section={id} aria-label={name}>
-    <div className="wo-section-heading">
+    <div className="wo-section-heading" role="treeitem" aria-expanded={!collapsed} data-row-key={'group:section:' + id}>
       <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(layout, id, !collapsed)}>
         {name}<IconChevronRightOutlineRegular size={14}/>
       </button>
       {visible.length > 1 && <SectionHandle id={id} visible={visible} layout={layout} label={t('moveSection', { name })}/>}
       {options}
       {menu && <Menu portal dense align="end" open={open} onClose={() => setOpen(false)}
-        items={all ? ['updated', 'manual'].map(id => ({ id, label: native.t('orderBy.' + id) }))
+        items={all ? [...['updated', 'manual'].map(id => ({ id, label: native.t('orderBy.' + id) })),
+          priorityOption(layout.getSnapshot(), 'allSessions', t)]
           : [{ id: 'type', type: 'label', text: t('pinTypes') }, ...pinChoices.map(id => ({ id, label: t(id) }))]}
         selectedId={all ? flat.getSnapshot().order : layout.getSnapshot().pins}
         onSelect={value => {
+          setOpen(false)
+          if (selectPriority(layout, value)) return
           if (all) flat.update(state => { state.order = value })
           else layout.update(state => { state.pins = value })
-          setOpen(false)
         }}
         anchor={<Button size="sm" aria-label={t('sectionOptions', { name })} onClick={() => setOpen(!open)}
           icon={<IconEllipsisOutlineRegular/>}/>}/>}

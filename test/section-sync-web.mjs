@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+
+/** 同一批成员经过选择器、分组拖放和 Pulse，不应因入口不同而改变顺序或计数。 */
+export async function testSectionSync(page, button, finish) {
+  const area = page.locator('[data-sidebar-list-area]')
+  const section = id => area.locator('[data-wo-section="' + id + '"]')
+  const directory = section('workspaces')
+  const project = (name, owner = directory) => owner.locator('[data-row-key^="workspace:"]')
+    .filter({ has: page.getByText(name, { exact: true }) })
+  const menu = name => page.getByRole('menuitem', { name, exact: true })
+  const gone = target => target.waitFor({ state: 'detached' })
+  async function option(name, title = 'View options') {
+    await button(title).click()
+    await menu(name).click()
+  }
+  async function pin(row) {
+    await row.hover()
+    await button('Pin workspace', row).click()
+    await button('Unpin workspace', row).waitFor()
+    await page.mouse.move(840, 400)
+  }
+  async function priority(name) {
+    await button('Workspaces options').click()
+    await page.getByRole('menuitem', { name: /^Pinned first ·/ }).last().click()
+    await menu(name).click()
+  }
+  async function settleRows() {
+    await directory.evaluate(area => Promise.allSettled(area.getAnimations({ subtree: true })
+      .filter(animation => animation.effect.getComputedTiming().endTime !== Infinity)
+      .map(animation => animation.finished)))
+  }
+  const names = () => directory.locator('[data-row-key^="workspace:"]').evaluateAll(rows => rows.slice(0, 4).map(row => row.textContent.trim()))
+  async function comparePicker(first) {
+    await button('Choose workspace').click()
+    await menu('Add workspace…').waitFor()
+    const choices = await page.getByRole('menuitem').allTextContents()
+    assert.equal(choices[0], first)
+    assert.deepEqual(choices.slice(0, 4), await names())
+    assert.ok(!choices.includes('Recent projects'))
+    await page.keyboard.press('Escape')
+    await gone(menu('Add workspace…'))
+  }
+  await project('Other', area).waitFor()
+  await option('By group')
+  await option('Recent projects')
+  await option('Recent sessions')
+  await area.locator('.wo-group').filter({ hasText: 'Recent sessions' }).waitFor()
+  await option('Sections', 'Sidebar layout')
+  // 升级后首次进入要沿用原开关。先在时间列表制造置顶与活动顺序冲突。
+  await section('projects').waitFor()
+  await section('sessions').waitFor()
+  await pin(project('Other'))
+  await project('Sibling').hover()
+  await button('New session in Sibling', project('Sibling')).click()
+  await button('Choose workspace').filter({ hasText: 'Sibling' }).waitFor()
+  await page.mouse.move(840, 400)
+  await directory.locator('[data-row-key^="workspace:"]').first().getByText('Sibling', { exact: true }).waitFor()
+  await comparePicker('Sibling')
+  await priority('Always')
+  await comparePicker('Other')
+  await priority('Auto')
+  await comparePicker('Sibling')
+
+  // 带图钉的原行当前参与混排，不能把“Child 后面”夹到置顶区末尾。
+  const target = project('Child')
+  const anchor = await target.evaluate(row => row.closest('.wo-heading').dataset.position)
+  assert.ok(anchor)
+  async function moveAfterChild() {
+    await settleRows()
+    const [drop] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/workspace-groups') && r.request().method() === 'POST'
+        && r.request().postDataJSON().action.drag),
+      project('Other').dragTo(target, { sourcePosition: { x: 52, y: 16 }, targetPosition: { x: 56, y: 27 } }),
+    ])
+    assert.equal(drop.status(), 200)
+    const action = drop.request().postDataJSON().action
+    assert.equal(action.anchor, anchor)
+    assert.equal(action.after, true)
+    assert.equal((await drop.json()).tree.order, 'manual')
+    await directory.locator('[data-row-key^="workspace:"]').first().getByText('Parent', { exact: true }).waitFor()
+    assert.deepEqual(await names(), ['Parent', 'Child', 'Other', 'Sibling'])
+  }
+  await moveAfterChild()
+  await comparePicker('Parent')
+  await priority('Always')
+  await comparePicker('Other')
+  await priority('Auto')
+  await comparePicker('Parent')
+  // 让 Other 获得新活动后再拖到上次保存的位置，仍须转为手动。
+  await button('Workspaces options').click()
+  await menu('Last updated').last().click()
+  await directory.locator('[data-row-key^="workspace:"]').first().getByText('Sibling', { exact: true }).waitFor()
+  await settleRows()
+  await project('Other').hover()
+  await button('New session in Other', project('Other')).click()
+  await page.mouse.move(840, 400)
+  await directory.locator('[data-row-key^="workspace:"]').first().getByText('Other', { exact: true }).waitFor()
+  await moveAfterChild()
+  await settleRows()
+  await project('Sibling').hover()
+  await button('New session in Sibling', project('Sibling')).click()
+  await button('Choose workspace').filter({ hasText: 'Sibling' }).waitFor()
+  console.log('分组混排时带图钉的工作区可拖到普通行后，手动和时间模式的工作区选择器均跟随侧栏')
+
+  await pin(project('Sibling'))
+  const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')
+  await main.locator('[data-composer-input][contenteditable=true]:visible').fill('Section activity')
+  await button('Send message', main).click()
+  await button('Stop generating', main).waitFor()
+  const id = await main.getAttribute('data-conversation-session')
+  const current = section('allSessions').locator('[data-row-key="session:all:' + id + '"]')
+  await current.click({ button: 'right' })
+  await menu('Pin session').click()
+  await section('pinned').locator('[data-row-key="session:pinned:' + id + '"]').waitFor()
+  const running = owner => owner.getByRole('img', { name: '1 session running', exact: true })
+  await page.mouse.move(840, 400)
+  for (const key of ['pinned', 'projects']) await running(project('Sibling', section(key))).waitFor()
+  if (await project('Sibling').getAttribute('aria-expanded') === 'true') await project('Sibling').click()
+  await page.mouse.move(840, 400)
+  await running(project('Sibling')).waitFor()
+  for (const [key, title] of [['pinned', 'Pinned'], ['workspaces', 'Workspaces'], ['allSessions', 'All sessions'],
+    ['projects', 'Recent projects'], ['sessions', 'Recent sessions']]) {
+    await button(title, section(key)).click()
+    await page.mouse.move(840, 400)
+    await running(section(key).locator('.wo-section-heading')).waitFor()
+  }
+  assert.equal(await running(area).count(), 5)
+  await button('Workspaces', directory).click()
+  await option('Workspace Tree', 'Workspaces options')
+  await project('Sibling').waitFor()
+  if (await project('Sibling').getAttribute('aria-expanded') === 'true') await project('Sibling').click()
+  await page.mouse.move(840, 400)
+  await running(project('Sibling')).waitFor()
+  await project('Parent').click()
+  await page.mouse.move(840, 400)
+  await gone(project('Sibling'))
+  await running(project('Parent')).waitFor()
+  assert.equal(await running(area).count(), 5)
+  await option('Workspaces', 'Sidebar layout')
+  await option('By group')
+  await area.locator('.wo-group').filter({ hasText: 'Recent sessions' }).waitFor()
+  for (const title of ['Recent projects', 'Recent sessions']) {
+    const group = area.locator('.wo-group').filter({ hasText: title })
+    if (await group.getAttribute('aria-expanded') === 'true') await group.click()
+    await page.mouse.move(840, 400)
+    await running(group).waitFor()
+  }
+  await option('Sections', 'Sidebar layout')
+  await running(section('sessions')).waitFor()
+  await project('Parent').hover()
+  await button('New session in Parent', project('Parent')).click()
+  await button('Choose workspace').filter({ hasText: 'Parent' }).waitFor()
+  await page.mouse.move(840, 400)
+  finish()
+  await gone(running(area).first())
+  const unread = owner => owner.getByRole('img', { name: '1 unread session', exact: true })
+  for (const key of ['pinned', 'sessions', 'projects', 'allSessions']) await unread(section(key)).waitFor()
+  await option('Archived only')
+  await gone(section('sessions'))
+  await gone(unread(area).first())
+  await option('Hide archived')
+  await unread(section('sessions')).waitFor()
+  await button('Recent sessions', section('sessions')).click()
+  await section('sessions').locator('[data-row-key="session:recent:' + id + '"]').click()
+  await gone(unread(area).first())
+  console.log('Pulse 五个分区、混合置顶去重、目录和快捷入口、后台完成、归档筛选及阅读后清除通过')
+}

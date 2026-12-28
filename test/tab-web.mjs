@@ -22,6 +22,11 @@ export async function testSessionTabs(browser, page, url, errors) {
     await button('View options').click()
     await menu(name).click()
   }
+  async function layout(name) {
+    await button('Sidebar layout').click()
+    await menu(name).click()
+    await button('Sidebar layout').getByText(name, { exact: true }).waitFor()
+  }
   async function send(owner, text, turn = 0) {
     const editor = main(owner).locator('[data-composer-input][contenteditable="true"]:visible')
     await editor.pressSequentially(text)
@@ -68,10 +73,18 @@ export async function testSessionTabs(browser, page, url, errors) {
   await active(b, device)
   await tab(a).click()
   await active(a)
+  await layout('Sections')
+  await recent(a).waitFor()
   await recent(a).click({ button: 'middle' })
   await active(b)
+  // 隐藏独立分区不能关闭原布局的智能组和双向联动。
+  await option('Recent sessions')
+  await page.keyboard.press('Escape')
+  await gone(recent(c))
+  await recent(c, device).waitFor()
   await tab(b).click({ button: 'middle' })
   await active(c)
+  await layout('Workspaces')
   for (const owner of [page, sibling, device]) {
     await gone(recent(a, owner))
     await gone(recent(b, owner))
@@ -107,13 +120,29 @@ export async function testSessionTabs(browser, page, url, errors) {
 
   await option('Recent sessions')
   await gone(recent(c))
+  await layout('Sections')
+  await option('Recent sessions')
+  await page.keyboard.press('Escape')
+  await recent(c).waitFor()
   await tab(c).click({ button: 'middle' })
   await gone(tab(c))
+  await recent(c).click()
+  await tab(c).waitFor()
+  assert.equal(writes.length, 3)
+  await recent(c).click({ button: 'middle' })
+  await gone(recent(c))
+  await tab(c).waitFor()
+  await active(c)
+  assert.equal(writes.length, 4)
+  await send(page, 'new activity', 1)
+  await recent(c).waitFor()
+  await layout('Workspaces')
+  await gone(recent(c))
   await option('Recent sessions')
   await recent(c).click()
   await active(c)
-  assert.equal(writes.length, 3)
-  console.log('新活动只恢复最近记录、批量只写一次、关闭智能组停止联动通过')
+  assert.equal(writes.length, 4)
+  console.log('新活动只恢复最近记录、批量只写一次、分区显隐不改变原布局及双向联动通过')
 
   const draft = await startDraft('Other')
   await main().locator('[data-composer-input][contenteditable="true"]:visible').pressSequentially('Keep this draft')
@@ -125,8 +154,8 @@ export async function testSessionTabs(browser, page, url, errors) {
   await gone(tab(draft))
   await gone(recent(draft))
   await active(c)
-  assert.equal(writes.length, 4)
-  assert.equal(writes[3].key, draft)
+  assert.equal(writes.length, 5)
+  assert.equal(writes[4].key, draft)
   console.log('通过菜单移除后台草稿只关对应标签，保留当前会话通过')
 
   // 分别在两个入口使 Host 写入失败，验证发起页的状态和重连后的结果。

@@ -4,6 +4,7 @@ import { testSubscriptions } from './subscriptions-web.mjs'
 import { testArchive } from './archive-web.mjs'
 import { testPicker } from './picker-web.mjs'
 import { testSections } from './sections-web.mjs'
+import { testSectionSync } from './section-sync-web.mjs'
 import { testSessionTabs } from './tab-web.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -136,6 +137,9 @@ try {
   await button('Continue').click()
   if (process.argv.includes('--sections')) {
     await testSections(page, button, codex, errors)
+  } else if (process.argv.includes('--section-sync')) {
+    assert.ok(pulse, '请用 DSH_PULSE_PLUGIN 指定支持分组计数的 Pulse 安装包')
+    await testSectionSync(page, button, reply.resolve)
   } else if (process.argv.includes('--subscriptions')) {
     await testSubscriptions(page, url, errors)
   } else if (process.argv.includes('--picker')) {

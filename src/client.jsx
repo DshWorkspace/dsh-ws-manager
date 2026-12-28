@@ -1,4 +1,5 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { FLAT_SESSION_ORDER_KEY } from '@deepseek-ai/dsh-client-ui-workspace/src/client/stores.ts'
 import { archiveActions, dismissAction, GroupDialog, registerGroupMenus, treeActions } from './group-menu.jsx'
 import { groupSubscription } from './group-subscription.js'
 import { restoreOnUse } from './workspace-archive.js'
@@ -14,6 +15,7 @@ const labels = {
   zh: { sessionOrder: '会话排序', workspaceOrder: '工作区排序', pin: '置顶工作区', unpin: '取消置顶工作区',
     layout: '侧栏布局', showSections: '显示分区', separate: '分区布局', pinned: '置顶', allSessions: '全部会话', workspaces: '工作区',
     sectionOptions: '{name}选项', insideOrder: '工作区内的会话排序', both: '两者', pinTypes: '置顶内容', chats: '会话',
+    pinPriority: '置顶优先', auto: '自动', always: '始终开启', never: '始终关闭',
     moveSection: '移动「{name}」分区', emptyPins: '还没有置顶项', noSessions: '暂无会话',
     pinProject: '置顶当前项目', unpinProject: '取消置顶当前项目',
     moveProject: '移动当前项目到分组', copyProject: '创建当前项目副本到',
@@ -35,6 +37,7 @@ const labels = {
   en: { sessionOrder: 'Session order', workspaceOrder: 'Workspace order', pin: 'Pin workspace', unpin: 'Unpin workspace',
     layout: 'Sidebar layout', showSections: 'Show sections', separate: 'Sections', pinned: 'Pinned', allSessions: 'All sessions', workspaces: 'Workspaces',
     sectionOptions: '{name} options', insideOrder: 'Sessions in workspaces', both: 'Both', pinTypes: 'Pinned items', chats: 'Sessions',
+    pinPriority: 'Pinned first', auto: 'Auto', always: 'Always', never: 'Never',
     moveSection: 'Move {name} section', emptyPins: 'No pinned items yet', noSessions: 'No sessions',
     pinProject: 'Pin current project', unpinProject: 'Unpin current project',
     moveProject: 'Move current project to group', copyProject: 'Create copy of current project in',
@@ -72,6 +75,26 @@ function registerSearch(ctx, t) {
       [workspaceMenu + '/copy']: () => describe('copyTo', 'copyProject', '创建副本', '复制到分组', 'copy to group'),
     } },
   })))
+}
+
+// DSH 在置顶成功后还会把会话写到两个手动列表的开头。分区内仅让原生单列表保留该写入，
+// 目录靠分页前的置顶分段展示，切回混排后才能找回用户拖好的位置。
+function preserveManualOrder(view, layout) {
+  const { actions } = view
+  const original = actions.pinSessionOrder
+  let active = true
+  function pinSessionOrder(id, accounts, source) {
+    if (!active || !layout.getSnapshot().enabled || view.getSnapshot().orderBy !== 'manual') {
+      return original(id, accounts, source)
+    }
+    const rowState = { ...source.rowState, pinnedSessionIds: source.rowState.pinnedSessionIds.filter(key => key !== id) }
+    return original(id, accounts.filter(key => key === FLAT_SESSION_ORDER_KEY), { ...source, rowState })
+  }
+  actions.pinSessionOrder = pinSessionOrder
+  return () => {
+    active = false
+    if (actions.pinSessionOrder === pinSessionOrder) actions.pinSessionOrder = original
+  }
 }
 
 /** 为浏览器侧栏及工作区菜单共享同一份偏好，不写入会话置顶或工作区登记表。 */
@@ -119,8 +142,12 @@ export async function apply(ctx) {
       const Ordered = slot === sidebar
         ? withWorkspaceOrder(Native, preferences, enabled, toggle, t, ctx.sessions)
         : withWorkspacePicker(Native, preferences, enabled, expansion, groupBy, t)
+      const restoreOrder = slot === sidebar ? preserveManualOrder(entry.store.create(), preferences.layout) : undefined
       entry.component = Ordered
-      restore = () => { if (entry.component === Ordered) entry.component = Native }
+      restore = () => {
+        restoreOrder?.()
+        if (entry.component === Ordered) entry.component = Native
+      }
     }
     const stop = ctx.slots.subscribe(slot, sync)
     sync()

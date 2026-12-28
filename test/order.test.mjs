@@ -4,7 +4,7 @@ import { orderWorkspaces, preferenceKey, reconcilePins, migratePreferences } fro
 import { workspaceOrderMenu } from '../src/menu.js'
 import { runningSessions, sidebarOrder } from '../src/sidebar-order.js'
 import { pickerRows } from '../src/picker-rows.js'
-import { mergeVisibleOrder, sectionIds, sectionSessions } from '../src/section-order.js'
+import { collapsedSections, collapsedWorkspaces, mergeVisibleOrder, pinsFirst, sectionIds, sectionSessions } from '../src/section-order.js'
 
 function session(id, updatedAt, fields) {
   return { id, updatedAt, retainedBy: {}, ...fields }
@@ -21,6 +21,51 @@ function list(...sessions) {
 function ids(rows) {
   return rows.map(row => row.workspaceId)
 }
+
+test('三处自动置顶优先按独立置顶区的内容分别决定，折叠和排序偏好不改变结果', () => {
+  const layout = { enabled: true, pins: 'both', hidden: [], collapsed: [] }
+  const priorities = () => ['workspaces', 'inside', 'allSessions'].map(key => pinsFirst(layout, key))
+  assert.deepEqual(priorities(), [false, false, false])
+  layout.collapsed.push('pinned')
+  assert.deepEqual(priorities(), [false, false, false])
+  layout.pins = 'workspaces'
+  assert.deepEqual(priorities(), [false, true, true])
+  layout.pins = 'chats'
+  assert.deepEqual(priorities(), [true, false, false])
+  layout.hidden.push('pinned')
+  assert.deepEqual(priorities(), [true, true, true])
+  layout.pinPriority = { workspaces: 'never', inside: 'always', allSessions: 'auto' }
+  assert.deepEqual(priorities(), [false, true, true])
+  layout.hidden = []
+  assert.deepEqual(priorities(), [false, true, false])
+  layout.pinPriority.allSessions = 'always'
+  layout.pinPriority.inside = 'never'
+  assert.deepEqual(priorities(), [false, false, true])
+  layout.enabled = false
+  assert.deepEqual(priorities(), [true, true, true])
+})
+
+test('平铺、路径树和分组选择器按目录优先级排序，混排时仍保留图钉', () => {
+  const items = [row('a', 'older'), row('b', 'newer'), row('c', 'oldest')]
+  const snapshot = { items, archivedSessionIds: [] }
+  const sessions = list(session('older', 20), session('newer', 30), session('oldest', 10))
+  const nodes = items.map(({ workspaceId: key }) => ({ id: key, key, kind: 'workspace', parent: null, pinned: key === 'c' }))
+  const original = key => nodes.find(item => item.key === key)
+  nodes.push({ id: 'projects', kind: 'smart', parent: null, shown: true, since: 1, removed: {} })
+  for (const view of ['workspace', 'workspace-tree', 'groups']) {
+    for (const order of ['updated', 'manual']) {
+      const pref = { archived: new Set(), orderBy: order, pinned: ['c'] }
+      const state = { grouped: view === 'groups', tree: { nodes }, order, separate: true }
+      const read = workspacePinsFirst => pickerRows(snapshot, sessions, pref, original,
+        { ...state, workspacePinsFirst }, {}, view, sidebarOrder())
+      const regular = order === 'updated' ? ['b', 'a'] : ['a', 'b']
+      assert.deepEqual(read(true).map(row => row.row.workspaceId), ['c', ...regular])
+      const mixed = read(false)
+      assert.deepEqual(mixed.map(row => row.row.workspaceId), [...regular, 'c'])
+      assert.equal(mixed.at(-1).pinned, true)
+    }
+  }
+})
 
 test('跨项目全部会话保留历史、未分组和当前草稿，切回时间排序不使用手动排列', () => {
   const data = list(session('old', 1), session('new', 7), session('loose', 4),
@@ -43,6 +88,38 @@ test('分区顺序保留已隐藏和仅归档筛选暂时隐藏的分区位置',
   layout.hidden = []
   state.tree.nodes[1].shown = true
   assert.deepEqual(sectionIds(layout, state), ['allSessions', 'pinned', 'projects', 'workspaces', 'sessions'])
+})
+
+test('本地最近分区不跟随 Host 的原布局开关，归档筛选不修改本地选择', () => {
+  const layout = { sections: ['sessions', 'workspaces', 'projects'], hidden: ['projects'], localRecent: true }
+  const state = { tree: { nodes: [{ id: 'projects', shown: true, since: 5 }, { id: 'sessions', shown: false, since: 3 }] } }
+  assert.deepEqual(sectionIds(layout, state), ['sessions', 'workspaces'])
+  assert.deepEqual(sectionIds(layout, state, true), ['workspaces'])
+  assert.deepEqual(sectionIds(layout, state), ['sessions', 'workspaces'])
+  assert.deepEqual(sectionIds(layout, {}), ['workspaces'])
+})
+
+test('折叠分区按成员去重，展开后为折叠的快捷工作区保留计数，隐藏分区不发布', () => {
+  const keys = ['pinned', 'sessions', 'projects', 'allSessions', 'workspaces']
+  const sessions = ['a', 'b', 'loose']
+  const pinned = { ids: ['a', 'loose'], projects: [{ id: 'pin', row: row('w', 'a', 'b') }] }
+  const recent = { recent: [{ id: 'loose' }], projects: [{ id: 'recent', row: row('w', 'a', 'b') }] }
+  const all = collapsedSections(keys, keys, {}, sessions, pinned, recent)
+  assert.equal(all.size, 5)
+  assert.deepEqual(all.get('group:section:pinned').sort(), sessions)
+  assert.deepEqual(all.get('group:section:sessions'), ['loose'])
+  assert.deepEqual(all.get('group:section:projects'), ['a', 'b'])
+  assert.deepEqual(all.get('group:section:workspaces'), sessions)
+  assert.deepEqual(all.get('group:section:allSessions'), sessions)
+  const partial = collapsedSections(['pinned', 'projects'], [], { pin: true }, sessions, pinned, recent)
+  assert.deepEqual([...partial], [['workspace:recent', ['a', 'b']]])
+})
+
+test('原生目录树的折叠行汇总全部后代、去重并保留未分组会话', () => {
+  const workspaces = [row('leaf', 'x'), row('child', 'y'), row('root', 'x', 'z'), row('other', 'o')]
+  const parents = new Map([['leaf', 'child'], ['child', 'root']])
+  const rows = collapsedWorkspaces(new Set(['root', '']), parents, workspaces, ['loose'])
+  assert.deepEqual([...rows], [['workspace:root', ['x', 'y', 'z']], ['workspace:', ['loose']]])
 })
 
 test('分区手动拖动不重排不可见的来源，追加新成员后保留全部槽位', () => {

@@ -1,4 +1,10 @@
 .wo-tree { --wo-accent: var(--dsw-alias-state-business-primary); }
+
+/* DSH 0.4 在列表容器上过渡滚动条颜色。Chromium 131 在抽屉触控拖放后马上切换
+   到鼠标菜单时可能崩溃。只让分区抽屉的滚动条直接隐藏，不影响桌面或行动画。 */
+[data-sidebar-drawer] [data-sidebar-list-area][data-sidebar-scrollbar-quiet]:has(> .wo-tree > [data-wo-section]) {
+  transition: none;
+}
 .wo-heading, .wo-group, .wo-selection {
   display: flex;
   align-items: center;

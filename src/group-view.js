@@ -1,4 +1,4 @@
-import { latestActivity, sessionActivity, workspaceTime } from './order.js'
+import { fixedPin, latestActivity, sessionActivity, workspaceTime } from './order.js'
 
 function qualifies(group, key, time) {
   return time > Math.max(group.since, group.removed[key] ?? 0)
@@ -41,7 +41,8 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
   for (const node of tree.nodes) {
     const entry = catalog.get(node.key)
     if (node.kind === 'smart') {
-      if (state.separate || !node.shown || archived || state.workspaceFilter === 'only') continue
+      const shown = state.shortcuts ? state.shortcuts.includes(node.id) : node.shown
+      if (state.separate || !shown || archived || state.workspaceFilter === 'only') continue
       if (node.id === 'sessions' && state.workspacesOnly) continue
       if (node.id === 'projects') {
         for (const [key, { row, item }] of catalog) {
@@ -81,13 +82,11 @@ export function groupView({ workspaces, list, rowState, archivedSessions }, pref
       rows.push(item)
     }
     const updated = order === 'updated' || parent === 'projects'
-    // 分区布局中按时间查找工作区时，原行置顶只影响快捷入口。组和副本仍是局部置顶。
-    const fixedPin = item => !!item.pinned && !(state.separate && updated && item.kind === 'workspace')
-    rows.sort((a, b) => Number(fixedPin(b)) - Number(fixedPin(a))
-      || (updated && !fixedPin(a) ? b.time - a.time : 0))
+    const fixed = item => fixedPin(item, state.workspacePinsFirst)
+    rows.sort((a, b) => Number(fixed(b)) - Number(fixed(a))
+      || (updated && !fixed(a) ? b.time - a.time : 0))
     if (!updated || !browsing) return rows
-    const fixed = rows.filter(fixedPin).length
-    return browsing.keep('group:' + parent, rows, item => item.id, fixed)
+    return browsing.keep('group:' + parent, rows, item => item.id, rows.filter(fixed).length)
   }
   if (state.shortcuts) return { projects: arrange('projects'), recent }
   const roots = arrange(null)
@@ -176,7 +175,7 @@ export function collapsedRows(visible, recent) {
 }
 
 /** 以显示顺序批量移动，锚点只取同一置顶分区内的可见兄弟。 */
-export function dropPosition(rows, ids, target, fraction) {
+export function dropPosition(rows, ids, target, fraction, workspacePinsFirst) {
   const moving = new Set(ids)
   const index = new Map(rows.map(item => [item.id, item]))
   if (ids.some(id => !index.has(id))) return
@@ -186,14 +185,18 @@ export function dropPosition(rows, ids, target, fraction) {
   if (target.recent || moving.has(target.id)) return
   for (let id = parent; id; id = index.get(id)?.parent) if (moving.has(id)) return
   if (inside) return { parent, marker: target.id, edge: 'inside' }
-  const flags = new Set(ids.map(id => index.get(id)?.pinned))
+  const fixed = item => fixedPin(item, workspacePinsFirst)
+  const flags = new Set(ids.map(id => fixed(index.get(id))))
+  const siblings = rows.filter(item => item.parent === parent && !item.recent)
   let anchor = target
   let after = fraction > 0.5
-  if (!flags.has(target.pinned)) {
+  if (!flags.has(fixed(target))) {
     const pinned = flags.has(true)
-    const siblings = rows.filter(item => item.parent === parent && !moving.has(item.id) && !item.recent)
-    anchor = pinned ? siblings.find(item => !item.pinned) : siblings.findLast(item => item.pinned)
+    anchor = pinned ? siblings.find(item => !fixed(item)) : siblings.findLast(fixed)
     after = !pinned
   }
-  return { parent, anchor: anchor.id, after, marker: anchor.id, edge: after ? 'after' : 'before' }
+  // 屏幕顺序可能和 Host 保存的手动顺序不同。比较落点相邻的整批行，区分拖回原位和恢复手动位置。
+  const start = siblings.findIndex(item => item.id === anchor.id) + (after ? 1 : -ids.length)
+  const visibleMove = ids.some((id, i) => siblings[start + i]?.id !== id)
+  return { parent, anchor: anchor.id, after, visibleMove, marker: anchor.id, edge: after ? 'after' : 'before' }
 }

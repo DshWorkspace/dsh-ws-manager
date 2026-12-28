@@ -51,17 +51,21 @@ export function groupMenu(menu, preferences, orderBy, t, scope = 'original') {
     visible.unshift({ type: 'label', id: 'show-sections', text: t('showSections') },
       ...config.sections.map(id => ({
         id: 'section/' + id, label: t(id),
-        disabled: recentSections.includes(id) && !online
+        disabled: recentSections.includes(id) && !online && tree?.nodes.find(node => node.id === id)?.since === undefined
           || id === 'workspaces' && !shown.includes('allSessions')
           || id === 'allSessions' && !shown.includes('workspaces'),
       })))
     selectedIds.push(...shown.map(id => 'section/' + id))
   }
   return { items: visible, selectedIds, onSelect(id) {
-    // 连续切换多个分区时保留菜单。最近列表与原布局使用同一份 Host 开关。
+    // 连续切换多个分区时保留菜单。只在首次建立最近列表的起点时等待 Host 回执。
     if (id.startsWith('section/')) {
       const key = id.slice('section/'.length)
-      if (recentSections.includes(key)) return toggleRecent(key)
+      if (recentSections.includes(key) && tree.nodes.find(node => node.id === key).since === undefined) {
+        return groups.submit({ type: 'startRecent', id: key }).then(ok => {
+          if (ok) layout.update(config => { config.hidden = config.hidden.filter(item => item !== key) })
+        })
+      }
       return layout.update(config => {
         config.hidden = config.hidden.includes(key) ? config.hidden.filter(item => item !== key) : [...config.hidden, key]
       })

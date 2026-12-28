@@ -1,7 +1,7 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { collapsedRows } from './group-view.js'
 import { sharedGroups } from './shared.js'
 import { migratePreferences, pageKey, preferenceKey, reconcilePins } from './order.js'
+import { recentSections } from './section-order.js'
 
 function read(name) {
   try { return JSON.parse(localStorage.getItem(name)) } catch { return null }
@@ -29,17 +29,27 @@ export function workspacePreferences(ctx, t) {
   // 聚合页和独立 ACP 页已经带来源前缀。独立 Codex 的裸 ID 与聚合页的 codex:ID 等价。
   const sessionKey = id => mode === 'codex' && !globalThis.__DSH_CODEX_WEB_MODE__?.standalone ? 'codex:' + id : id
   const groups = sharedGroups(ctx, t, sessionKey)
-  // 订阅时立即提供已挂载的分组视图。单独安装时无需收集会话，也不依赖插件加载顺序。
+  // 分区标题和目录树独立挂载。各自只撤下自己的成员表，避免收起目录时清空其他计数。
   const groupRows = createSnapshotStore(null)
+  const sectionRows = createSnapshotStore(null)
+  const counting = createSnapshotStore(false)
+  let observers = 0
   ctx.provide('workspaceGroupRows', {
     observe(publish) {
       function refresh() {
-        const view = groupRows.getSnapshot()
-        publish(view && collapsedRows(view.visible, view.recent))
+        const directory = groupRows.getSnapshot()
+        const sections = sectionRows.getSnapshot()
+        publish(directory && sections ? new Map([...directory, ...sections]) : directory ?? sections)
       }
-      const stop = groupRows.subscribe(refresh)
+      const stopGroups = groupRows.subscribe(refresh)
+      const stopSections = sectionRows.subscribe(refresh)
+      if (++observers === 1) counting.set(true)
       refresh()
-      return stop
+      return () => {
+        stopGroups()
+        stopSections()
+        if (--observers === 0) counting.set(false)
+      }
     },
   })
   const name = preferenceKey(document.baseURI, workspaceCache)
@@ -48,6 +58,18 @@ export function workspacePreferences(ctx, t) {
     enabled: false, sections: ['pinned', 'allSessions', 'workspaces', 'projects', 'sessions'],
     hidden: [], collapsed: [], pins: 'both',
   }, { persist: { name: name + '.layout' } })
+  // 先进入分区布局或先收到 Host 快照都能迁移。之后切回原布局修改智能组不再改写本地显隐。
+  function initializeRecent() {
+    const config = layout.getSnapshot()
+    const { tree } = groups.getSnapshot()
+    if (!config.enabled || config.localRecent || !tree) return
+    layout.update(state => {
+      for (const id of recentSections) {
+        if (!tree.nodes.find(item => item.id === id).shown) state.hidden.push(id)
+      }
+      state.localRecent = true
+    })
+  }
   // 各来源页的会话 ID 与手动顺序相互独立。原生会话排序切换时会清空其所有手动顺序。
   const flat = createSnapshotStore({ order: 'updated', ids: [] }, { persist: { name: name + '.sessions.' + mode } })
   const view = createSnapshotStore({ orderBy: 'updated', pinned: [], archived: new Set(), archivedSessions: new Set() })
@@ -69,6 +91,7 @@ export function workspacePreferences(ctx, t) {
     const { tree, online } = groups.getSnapshot()
     if (recorded !== tree) {
       recorded = tree
+      initializeRecent()
       originals = new Map()
       for (const item of tree?.nodes ?? []) {
         if (item.kind !== 'workspace') continue
@@ -114,6 +137,7 @@ export function workspacePreferences(ctx, t) {
   }
   ctx.effect(() => {
     const stop = saved.subscribe(refresh)
+    const stopLayout = layout.subscribe(initializeRecent)
     const stopList = list.subscribe(refresh)
     // 本页展开、多选和弹窗都不会改变目录身份；仅折叠偏好的回执也不需要重新核对。
     let previous = groups.getView()
@@ -130,7 +154,7 @@ export function workspacePreferences(ctx, t) {
     }
     window.addEventListener('storage', sync)
     refresh()
-    return () => { stopped = true; stop(); stopList(); stopGroup(); window.removeEventListener('storage', sync) }
+    return () => { stopped = true; stop(); stopLayout(); stopList(); stopGroup(); window.removeEventListener('storage', sync) }
   })
   ctx.inject(['workspacePreferenceKeys'], scope => scope.effect(() => {
     const stop = scope.workspacePreferenceKeys.observe(value => { keys = value; refresh() })
@@ -139,7 +163,8 @@ export function workspacePreferences(ctx, t) {
   return {
     ...view,
     setOrderBy(orderBy) { saved.update(state => { state.orderBy = orderBy }) },
-    groups, sessionKey, locale: ctx.locale, setGroupRows: groupRows.set, sidebarFilter: ctx.workspaces.sidebarFilter,
+    groups, sessionKey, locale: ctx.locale, sidebarFilter: ctx.workspaces.sidebarFilter,
+    counting, setGroupRows: groupRows.set, setSectionRows: sectionRows.set,
     layout, flat,
     viewMenu: createSnapshotStore(false), orderNotice: createSnapshotStore(null),
     original: id => originals.get(key(id)),

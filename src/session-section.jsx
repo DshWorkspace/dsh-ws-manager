@@ -5,15 +5,16 @@ import { recentSessionList } from './recent-drafts.jsx'
 
 // 分页前去掉原生置顶优先级，分页后只恢复图钉。拖放仍按眼前完整的顺序处理。
 export function displayPin(element, pins) {
-  if (!pins?.has(element.key) || element.props.node.archived) return element
+  if (!pins?.has(element.key) || element.props.node.archived || element.props.node.pinned) return element
   return cloneElement(element, { node: { ...element.props.node, pinned: true } })
 }
 
 // 用一个临时工作区复用原生分页、会话行和拖放，不向 Host 登记目录。
-export function useSessionSection(Tree, native, id, ids, current) {
+export function useSessionSection(Tree, native, id, ids, current, prioritize = false) {
   const members = id === 'recent' ? recentSessionList(native.list, ids, current) : { ...native.list, ids }
   const tree = Tree({ ...native, list: members, workspaces: [{ workspaceId: id, sessionIds: ids }],
-    rowState: { ...native.rowState, pinnedSessionIds: [] }, groupExpansion: { [id]: true }, nestWorkspaces: false,
+    rowState: prioritize ? native.rowState : { ...native.rowState, pinnedSessionIds: [] },
+    groupExpansion: { [id]: true }, nestWorkspaces: false,
     setGroupExpanded() {} })
   const list = tree.props.children[1]
   let section = list.props.children[1][0]

@@ -125,8 +125,9 @@ export function sharedGroups(ctx, t, sessionKey) {
   }))
 
   async function dismiss({ sessionId, ...recent }) {
+    const linked = sessionId && get().tree?.nodes.find(node => node.id === 'sessions')?.shown
     const saved = await submit({ type: 'dismiss', ...recent })
-    if (saved && sessionId) tabs?.close(sessionId)
+    if (saved && linked) tabs?.close(sessionId)
     return saved
   }
 

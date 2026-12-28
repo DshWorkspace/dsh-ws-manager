@@ -6,6 +6,7 @@ import { CopyMark } from './group-rows.jsx'
 import { pickerRows } from './picker-rows.js'
 import { ArchiveMark } from './pin.jsx'
 import { sidebarOrder } from './sidebar-order.js'
+import { pinsFirst } from './section-order.js'
 
 const line = { display: 'flex', alignItems: 'center', gap: 6 }
 const title = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }
@@ -71,15 +72,17 @@ export function withWorkspacePicker(Native, preferences, enabled, expansion, gro
     const open = active && menu.type === Menu && menu.props.open && snapshot.items.length > 0
     const preference = useSyncExternalStore(preferences.subscribe, () => open && preferences.getSnapshot())
     const state = useSyncExternalStore(groups.subscribe, () => open && groups.getView())
+    const layout = useSyncExternalStore(preferences.layout.subscribe, () => open && preferences.layout.getSnapshot())
     const expanded = useSyncExternalStore(expansion.subscribe, () => open && expansion.getSnapshot())
     const list = owner.useSessions(value => open && value)
     const last = useRef()
     const ordered = useMemo(() => {
       if (!open) return
       const browsing = sidebarOrder(last.current)
-      const rows = pickerRows(snapshot, list, preference, preferences.original, state, expanded, groupBy(), browsing)
+      const rows = pickerRows(snapshot, list, preference, preferences.original,
+        { ...state, separate: layout.enabled, workspacePinsFirst: pinsFirst(layout, 'workspaces') }, expanded, groupBy(), browsing)
       return { rows, sections: browsing.sections }
-    }, [open, snapshot, list, preference, state, expanded])
+    }, [open, snapshot, list, preference, state, expanded, layout])
     useLayoutEffect(() => { last.current = ordered }, [ordered])
 
     // DSH 在仅有一个工作区时省略搜索。归档后仍须能找到它，不能把菜单变成只能添加。
