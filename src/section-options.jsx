@@ -44,8 +44,7 @@ export function LayoutMenu({ preferences, separate, t }) {
       setOpen(false)
       layout.update(state => { state.enabled = id === 'separate' })
     }}
-    anchor={<Button size="sm" aria-label={t('layout')} aria-haspopup="menu" aria-expanded={open}
-      style={{ paddingInline: 4, color: 'inherit', minWidth: 0 }} onClick={() => setOpen(!open)}>
+    anchor={<Button size="sm" aria-label={t('layout')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(selected)}</span><IconChevronDownOutlineRegular size={12}/>
     </Button>}/>
 }

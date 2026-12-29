@@ -213,12 +213,23 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 .wo-tree [data-edge=before]::before { top: -1px; }
 .wo-tree [data-edge=after]::before { bottom: -1px; }
 
-/* 分区共用原生侧栏滚动区域。仅当前分区的标题吸顶，滚动长列表时仍可直接折叠。 */
-.wo-layout { min-width: 0; }
-.wo-layout svg { flex: none; }
-/* 布局按钮有 4px 内边距，DSH 标题向左偏移 1px。手柄放在同一条文字起点之前。 */
-.wo-section-heading {
+/* DSH 标题左移 1px 且裁剪内容。将左侧留白移入按钮，底色与导航行对齐，文字保持原位。 */
+[data-sidebar-workspace-header]:has(.wo-layout) {
+  padding-inline-start: calc(var(--dsh-sidebar-paint-inset) + 1px);
+}
+.wo-layout, .wo-section-heading {
   --wo-title-inset: calc(var(--dsh-sidebar-row-padding) + 3px);
+}
+.wo-layout { min-width: 0; }
+.wo-layout button {
+  min-width: 0;
+  padding-inline: calc(var(--wo-title-inset) - var(--dsh-sidebar-paint-inset)) 4px;
+  color: inherit;
+}
+.wo-layout svg { flex: none; }
+
+/* 分区共用原生侧栏滚动区域。仅当前分区的标题吸顶，滚动长列表时仍可直接折叠。 */
+.wo-section-heading {
   display: flex;
   align-items: center;
   gap: var(--dsh-sidebar-label-gap);
@@ -295,8 +306,9 @@ html[data-input-modality=keyboard] [role=treeitem]:focus-within > :has(> [data-w
 }
 /* 触屏手柄常显，给它留出 24px 的点按宽度。 */
 @media (hover: none) {
-  .wo-layout-separate { margin-inline-start: var(--dsh-sidebar-label-gap); }
-  .wo-section-heading { --wo-title-inset: calc(var(--dsh-sidebar-row-padding) + 3px + var(--dsh-sidebar-label-gap)); }
+  .wo-layout-separate, .wo-section-heading {
+    --wo-title-inset: calc(var(--dsh-sidebar-row-padding) + 3px + var(--dsh-sidebar-label-gap));
+  }
   .wo-section-heading .wo-section-grip {
     inset-inline-start: calc(-1 * var(--dsh-sidebar-paint-inset));
     width: calc(var(--wo-title-inset) + var(--dsh-sidebar-paint-inset));

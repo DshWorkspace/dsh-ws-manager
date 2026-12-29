@@ -98,12 +98,13 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
   }
   const setOrderBy = orderBy => preferences.setOrderBy(orderBy)
 
-  // 更新提示与布局切换共用原生标题宽度，待刷新期间仍可直接切换布局。
+  // 标题在单列表和工作区树中都存在，侧栏样式随标题挂载，避免切换列表时丢失。
   function WorkspaceTitle() {
     const { orderNotice } = preferences
     const separate = useSeparate()
     const notice = useSyncExternalStore(orderNotice.subscribe, orderNotice.getSnapshot)
     return <span style={{ display: 'flex', alignItems: 'center' }}>
+      <style>{styles}</style>
       <LayoutMenu preferences={preferences} separate={separate} t={t}/>
       {notice && <Tooltip label={t('applyOrder')} side="bottom" delayMs={500} portal>
         <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={14}/>} aria-label={t('orderUpdates')}
@@ -191,7 +192,6 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
           t={t} sessions={sessions} browsing={browsing} current={current}/>
         : <OrderedTree Tree={Tree} native={directory} browsing={browsing} workspacePinsFirst={workspacePinsFirst} counting={separate && counting}/>
       return <>
-        <style>{styles}</style>
         {marker}
         {separate ? <SidebarSections Tree={Tree} native={native} directory={directory} state={state} preferences={preferences}
           sessions={sessions} browsing={browsing} current={current} counting={counting} options={props.sectionOptions} t={t}>

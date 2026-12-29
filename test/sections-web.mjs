@@ -30,10 +30,21 @@ export async function testSections(page, button, codex, errors) {
     await target.getByText(title, { exact: true }).waitFor()
     return id
   }
+  async function hoverFill(target) {
+    await target.hover()
+    // 原生「更多」的透明边框不绘制底色。
+    return target.evaluate(el => ({
+      left: el.getBoundingClientRect().left + el.clientLeft,
+      color: getComputedStyle(el).backgroundColor,
+    }))
+  }
   async function switchLayout(name) {
-    await button('Sidebar layout').click()
+    const layout = button('Sidebar layout')
+    const navFill = await hoverFill(button('More', page.locator('[data-sidebar-scrollport] nav')))
+    assert.deepEqual(await hoverFill(layout), navFill, '布局按钮的悬停底色应与「更多」左对齐')
+    await layout.click({ position: { x: 1, y: 14 } })
     await menu(name).click()
-    await button('Sidebar layout').getByText(name, { exact: true }).waitFor()
+    await layout.getByText(name, { exact: true }).waitFor()
     assert.equal(await page.getByRole('dialog').count(), 0)
   }
   async function priority(scope, mode) {
