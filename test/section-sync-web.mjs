@@ -90,7 +90,7 @@ async function checkSectionHeadings(page, area) {
   console.log('五个分区的手柄、标题、双计数及菜单对齐，鼠标移出和键盘聚焦通过')
 }
 
-/** 同一批成员经过选择器、分组拖放和 Pulse，不应因入口不同而改变顺序或计数。 */
+/** 选择器始终置顶优先，侧栏拖放跟随目录设置，Pulse 按实际成员计数。 */
 export async function testSectionSync(page, button, finish) {
   const area = page.locator('[data-sidebar-list-area]')
   const section = id => area.locator('[data-wo-section="' + id + '"]')
@@ -120,15 +120,19 @@ export async function testSectionSync(page, button, finish) {
       .map(animation => animation.finished)))
   }
   const names = () => directory.locator('[data-row-key^="workspace:"]').evaluateAll(rows => rows.slice(0, 4).map(row => row.textContent.trim()))
-  async function comparePicker(first) {
-    await button('Choose workspace').click()
-    await menu('Add workspace…').waitFor()
-    const choices = await page.getByRole('menuitem').allTextContents()
-    assert.equal(choices[0], first)
-    assert.deepEqual(choices.slice(0, 4), await names())
-    assert.ok(!choices.includes('Recent projects'))
-    await page.keyboard.press('Escape')
-    await gone(menu('Add workspace…'))
+  async function checkPicker(mixed) {
+    const pinned = ['Other', ...mixed.filter(name => name !== 'Other')]
+    for (const mode of ['Always', 'Never', 'Auto']) {
+      await priority(mode)
+      await button('Choose workspace').click()
+      await menu('Add workspace…').waitFor()
+      const choices = await page.getByRole('menuitem').allTextContents()
+      assert.deepEqual(await names(), mode === 'Always' ? pinned : mixed, '侧栏 · ' + mode)
+      assert.deepEqual(choices.slice(0, 4), pinned, '新会话选择器 · ' + mode)
+      assert.ok(!choices.includes('Recent projects'))
+      await page.keyboard.press('Escape')
+      await gone(menu('Add workspace…'))
+    }
   }
   await project('Other', area).waitFor()
   await option('By group')
@@ -145,16 +149,13 @@ export async function testSectionSync(page, button, finish) {
   await button('Choose workspace').filter({ hasText: 'Sibling' }).waitFor()
   await page.mouse.move(840, 400)
   await directory.locator('[data-row-key^="workspace:"]').first().getByText('Sibling', { exact: true }).waitFor()
-  await comparePicker('Sibling')
-  await priority('Always')
-  await comparePicker('Other')
-  await priority('Auto')
-  await comparePicker('Sibling')
+  await checkPicker(['Sibling', 'Parent', 'Other', 'Child'])
 
   // 带图钉的原行当前参与混排，不能把“Child 后面”夹到置顶区末尾。
   const target = project('Child')
   const anchor = await target.evaluate(row => row.closest('.wo-heading').dataset.position)
   assert.ok(anchor)
+  const manual = ['Parent', 'Child', 'Other', 'Sibling']
   async function moveAfterChild() {
     await settleRows()
     const [drop] = await Promise.all([
@@ -168,14 +169,10 @@ export async function testSectionSync(page, button, finish) {
     assert.equal(action.after, true)
     assert.equal((await drop.json()).tree.order, 'manual')
     await directory.locator('[data-row-key^="workspace:"]').first().getByText('Parent', { exact: true }).waitFor()
-    assert.deepEqual(await names(), ['Parent', 'Child', 'Other', 'Sibling'])
+    assert.deepEqual(await names(), manual)
   }
   await moveAfterChild()
-  await comparePicker('Parent')
-  await priority('Always')
-  await comparePicker('Other')
-  await priority('Auto')
-  await comparePicker('Parent')
+  await checkPicker(manual)
   // 让 Other 获得新活动后再拖到上次保存的位置，仍须转为手动。
   await button('Workspaces options').click()
   await menu('Last updated').last().click()
@@ -190,7 +187,7 @@ export async function testSectionSync(page, button, finish) {
   await project('Sibling').hover()
   await button('New session in Sibling', project('Sibling')).click()
   await button('Choose workspace').filter({ hasText: 'Sibling' }).waitFor()
-  console.log('分组混排时带图钉的工作区可拖到普通行后，手动和时间模式的工作区选择器均跟随侧栏')
+  console.log('分组混排时可拖动置顶工作区，手动和时间排序下选择器均独立置顶优先')
 
   await pin(project('Sibling'))
   const main = page.locator('[data-slot="main"] [data-conversation-session]:visible')

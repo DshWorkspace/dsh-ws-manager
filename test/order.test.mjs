@@ -45,24 +45,24 @@ test('三处自动置顶优先按独立置顶区的内容分别决定，折叠�
   assert.deepEqual(priorities(), [true, true, true])
 })
 
-test('平铺、路径树和分组选择器按目录优先级排序，混排时仍保留图钉', () => {
-  const items = [row('a', 'older'), row('b', 'newer'), row('c', 'oldest')]
+test('分区布局下平铺、路径树和分组选择器始终优先列出同级置顶项，置顶项保持手动顺序', () => {
+  const items = [row('a', 'older'), row('b', 'newer'), row('c', 'oldest'), row('d', 'latest')]
   const snapshot = { items, archivedSessionIds: [] }
-  const sessions = list(session('older', 20), session('newer', 30), session('oldest', 10))
-  const nodes = items.map(({ workspaceId: key }) => ({ id: key, key, kind: 'workspace', parent: null, pinned: key === 'c' }))
+  const sessions = list(session('older', 20), session('newer', 30), session('oldest', 10), session('latest', 40))
+  const pinned = ['c', 'd']
+  const nodes = items.map(({ workspaceId: key }) => ({ id: key, key, kind: 'workspace', parent: 'group', pinned: pinned.includes(key) }))
+  nodes.push({ id: 'group', kind: 'group', parent: null, pinned: true })
   const original = key => nodes.find(item => item.key === key)
   nodes.push({ id: 'projects', kind: 'smart', parent: null, shown: true, since: 1, removed: {} })
   for (const view of ['workspace', 'workspace-tree', 'groups']) {
     for (const order of ['updated', 'manual']) {
-      const pref = { archived: new Set(), orderBy: order, pinned: ['c'] }
+      const pref = { archived: new Set(), orderBy: order, pinned }
       const state = { grouped: view === 'groups', tree: { nodes }, order, separate: true }
-      const read = workspacePinsFirst => pickerRows(snapshot, sessions, pref, original,
-        { ...state, workspacePinsFirst }, {}, view, sidebarOrder())
+      const rows = pickerRows(snapshot, sessions, pref, original, state, {}, view, sidebarOrder())
       const regular = order === 'updated' ? ['b', 'a'] : ['a', 'b']
-      assert.deepEqual(read(true).map(row => row.row.workspaceId), ['c', ...regular])
-      const mixed = read(false)
-      assert.deepEqual(mixed.map(row => row.row.workspaceId), [...regular, 'c'])
-      assert.equal(mixed.at(-1).pinned, true)
+      const expected = [...pinned, ...regular].map(key => ['workspace:' + key, pinned.includes(key), state.grouped ? 1 : 0])
+      if (state.grouped) expected.unshift(['group:group', true, 0])
+      assert.deepEqual(rows.map(item => [item.rowKey, item.pinned, item.depth]), expected)
     }
   }
 })
