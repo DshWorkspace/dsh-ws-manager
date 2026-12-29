@@ -2,7 +2,7 @@ import { Button, IconRefreshOutlineRegular, Menu, Tooltip } from '@deepseek-ai/d
 import { cloneElement, createElement, isValidElement, useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { ArchiveSearch } from './archive-search.jsx'
 import { groupMenu } from './group-menu.jsx'
-import { OrderedHeader } from './group-rows.jsx'
+import { OrderedHeader, withBlankMark } from './group-rows.jsx'
 import { GroupStatus, GroupTree } from './group-tree.jsx'
 import styles from './groups.css'
 import { workspaceOrderMenu } from './menu.js'
@@ -54,7 +54,7 @@ function orderTree(tree, locale, displayPins, folded, orderSiblings, afterDrop) 
         } })
       }
       const children = nested && cloneElement(nested, {}, siblings(nested.props.children, section.key))
-      const rows = displayPins ? sessions.map(row => displayPin(row, displayPins)) : sessions
+      const rows = sessions.map(row => withBlankMark(displayPin(row, displayPins)))
       section = cloneElement(section, {}, <OrderedHeader header={header} locale={locale}/>, children, rows, overflow)
       for (const session of sessions) rowKeys.push('session:' + session.key)
       if (overflow) rowKeys.push(overflow.props['data-row-key'])
@@ -171,7 +171,10 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
     flat: Flat => function WorkspaceList(props) {
       const filter = useSyncExternalStore(groups.subscribe, () => groups.getSnapshot().workspaceFilter)
       const native = useFilteredList(props, filter)
-      return <Flat {...native} renderSlot={sessionArchiveSlot(native, t)}/>
+      const tree = Flat({ ...native, renderSlot: sessionArchiveSlot(native, t) })
+      const list = tree.props.children
+      const [empty, rows] = list.props.children
+      return cloneElement(tree, {}, cloneElement(list, {}, empty, rows.map(withBlankMark)))
     },
     tree: Tree => function WorkspaceTree(props) {
       const state = useGroups()

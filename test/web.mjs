@@ -197,9 +197,12 @@ async function testStability(url, button) {
     if (ids.size) await main.and(writer.locator(':not([data-conversation-session="' + previous + '"])')).waitFor()
     else await button('Choose workspace', writer).filter({ hasText: name }).waitFor()
     await editor.pressSequentially(name + turn)
+    // 正文早于已读回执出现。先等发送页确认已读，否则未读行也会让最近列表自动展开。
+    const read = !holdReplies && process.argv.includes('--recency') && writer.waitForResponse('**/api/sessionStatus/mark')
     await button('Send message', main).click()
     if (holdReplies) await button('Stop generating', main).waitFor()
     else await main.getByText('Order verified.', { exact: true }).nth(turn).waitFor()
+    if (read) assert.ok((await read).ok())
     ids.set(name, await main.getAttribute('data-conversation-session'))
   }
   // 两页默认共用 Parent 草稿。浏览页先切到独立目录，发送页首发后选择器仍应可见。
@@ -241,6 +244,8 @@ async function testStability(url, button) {
     await composer.pressSequentially('Keep this draft')
     const draft = recent.filter({ hasText: 'Draft · Keep this draft' })
     await draft.waitFor()
+    const pencil = draft.getByRole('img', { name: 'Draft', exact: true })
+    await pencil.waitFor()
     assert.equal(await recent.first().getAttribute('aria-description'), 'Child', '当前草稿应在第一页首位')
     async function switchAway() {
       await recent.filter({ hasText: 'Order verified.' }).first().click()
@@ -251,6 +256,7 @@ async function testStability(url, button) {
     }
     await switchAway()
     assert.equal(await draft.count(), 1, '刚编辑过的草稿切走后仍应在第一页')
+    await pencil.waitFor()
     await first('Child')
     await send('Parent', 0)
     await first('Parent')
@@ -269,6 +275,13 @@ async function testStability(url, button) {
     const running = otherSession.getByText('Running', { exact: true })
     await running.waitFor({ state: 'attached' })
     assert.equal(await recent.count(), 5, '续发会话升到首位后应收回自动展开的旧行')
+    await pencil.waitFor()
+    const followUp = writer.locator(`[data-row-key="session:${ids.get('Other')}"]`)
+    await editor.fill('Next question')
+    await followUp.getByRole('img', { name: 'Draft', exact: true }).waitFor()
+    assert.equal(await followUp.getByText('Running', { exact: true }).count(), 1, '编辑下一条消息保留运行状态')
+    await editor.fill('')
+    await followUp.getByRole('img', { name: 'Draft', exact: true }).waitFor({ state: 'detached' })
     const more = page.locator('[data-row-key="overflow:recent"]')
     await more.click()
     await away()

@@ -2,7 +2,7 @@ import { IconCloseOutlineRegular, IconPlusOutlineRegular, IconTriangleRightFillR
 import { cloneElement, memo, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { GroupIcon, dismissAction } from './group-menu.jsx'
 import { WorkspacePin } from './pin.jsx'
-import { DraftTitle } from './recent-drafts.jsx'
+import { draftMarkId, draftSlot, DraftTitle } from './recent-drafts.jsx'
 
 export function CopyMark({ label, className, style }) {
   return <span className={className} style={style} title={label} aria-label={label} role="img">
@@ -201,6 +201,12 @@ export function SessionRow(props) {
   return <SessionContent {...props} drag={drag}/>
 }
 
+// 原生树和单列表只有新会话缺少行尾插槽，其他行保持原组件及拖放行为。
+export function withBlankMark(element) {
+  if (!element.props.node.blank) return element
+  return <SessionRow key={element.key} rowKey={'session:' + element.key} element={element}/>
+}
+
 /** 原生 SessionNodeItem 负责状态、菜单、快捷操作和权限。动画键单独带位置，不改会话 ID。 */
 const SessionContent = memo(function SessionContent({ element, rowKey, recent, draft, workspace, native, groups, t, drag }) {
   const props = element.props
@@ -228,9 +234,11 @@ const SessionContent = memo(function SessionContent({ element, rowKey, recent, d
     attributes['data-wo-workspace'] = workspace.position
     attributes['aria-description'] = workspace.title
   }
-  if (draft || label) {
+  const blank = draft || props.node.blank
+  if (blank || label) {
     // 标签跟随原生行动画，连续会话只在首行绘制名称。草稿没有原生操作区。
     attributes.children = <>{anchor.props.children}
+      {blank && props.renderSlot(draftSlot, { sessionId: props.node.id, blank: true }, { only: draftMarkId })}
       {draft && <span className="wo-draft-actions" data-menu-open={card.props.disabled || undefined}>{dismiss}</span>}
       {label && <WorkspaceLabel workspace={label} native={native}/>}
     </>

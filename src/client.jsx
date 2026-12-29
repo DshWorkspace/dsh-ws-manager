@@ -4,6 +4,7 @@ import { archiveActions, dismissAction, GroupDialog, registerGroupMenus, treeAct
 import { groupSubscription } from './group-subscription.js'
 import { restoreOnUse } from './workspace-archive.js'
 import { workspacePreferences } from './preferences.js'
+import { DraftMark, draftMarkId, draftSlot } from './recent-drafts.jsx'
 import { withWorkspaceOrder } from './sidebar.jsx'
 import { withWorkspacePicker } from './workspace-picker.jsx'
 
@@ -106,6 +107,9 @@ export async function apply(ctx) {
   const { toggle, groups } = preferences
   restoreOnUse(ctx, preferences)
   registerGroupMenus(ctx, groups, t)
+  ctx.slots.inject(draftSlot, () => ctx.slots.register({
+    name: draftSlot, id: draftMarkId, locale, inject: () => ({ sessions: ctx.sessions }),
+  }, DraftMark))
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: locale, locale, inject: () => ({ groups }),
   }, GroupDialog))

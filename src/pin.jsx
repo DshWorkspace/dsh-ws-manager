@@ -49,7 +49,7 @@ export function sessionArchiveSlot({ renderSlot, archivedSessions }, t) {
   if (!archivedSessions?.size) return renderSlot
   return (name, owner, options) => {
     const slot = renderSlot(name, owner, options)
-    if (name !== 'sidebar.session.row.trailing' || !archivedSessions.has(owner.sessionId)) return slot
+    if (name !== 'sidebar.session.row.trailing' || options?.only || !archivedSessions.has(owner.sessionId)) return slot
     return <><ArchiveMark label={t('archived')}/>{slot}</>
   }
 }

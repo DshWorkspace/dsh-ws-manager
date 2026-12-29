@@ -1,7 +1,16 @@
 import { readConversationDraft } from '@deepseek-ai/dsh-client-ui-conversation/src/client/stores.ts'
+import { IconEditOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useLayoutEffect, useMemo, useReducer, useSyncExternalStore } from 'react'
 
+export const draftSlot = 'sidebar.session.row.trailing'
+export const draftMarkId = 'workspace-order.draft'
+const conversationPrefix = 'dsh.conversation.'
 const editedPrefix = 'dsh.workspace-order.draft-edited.'
+const savedRows = new Map()
+
+function hasDraft({ draft, attachmentIds }) {
+  return !!draft.trim() || attachmentIds.length > 0
+}
 
 function lastEdit(id) {
   try { return Number(localStorage.getItem(editedPrefix + id)) || undefined } catch { return undefined }
@@ -15,19 +24,62 @@ function watchDraft(id, input) {
     if (previous.draftRev === next.draftRev && previous.attachmentIds === next.attachmentIds) return
     previous = next
     try {
-      if (next.draft.trim() || next.attachmentIds.length) localStorage.setItem(editedPrefix + id, String(Date.now()))
+      if (hasDraft(next)) localStorage.setItem(editedPrefix + id, String(Date.now()))
       else localStorage.removeItem(editedPrefix + id)
     } catch { /* 与 DSH 草稿一样，存储不可用时不影响输入。 */ }
   })
 }
 
+// 单列表可能有很多行。共用一个跨页监听，只向改动的会话及其副本分发保存的文字。
+function refreshSavedRows({ key }) {
+  if (key === null) {
+    savedRows.forEach(rows => rows.forEach(update => update('')))
+    return
+  }
+  const rows = savedRows.get(key)
+  if (!rows) return
+  const { text } = readConversationDraft(key.slice(conversationPrefix.length))
+  rows.forEach(update => update(text))
+}
+
 // 只读 DSH 已保留的输入框。切走后通常只剩持久化文字，带附件的输入框由 DSH 自行保留。
-function draftInput(sessions, id) {
-  const scope = sessions.scope(id)
+function draftInput(scope, id) {
   const input = scope?.get('conversation')?.input.for(scope).state
   if (input) return input
-  const saved = { draft: readConversationDraft(id).text, attachmentIds: [] }
-  return { getSnapshot: () => saved, subscribe: () => () => {} }
+  const key = conversationPrefix + id
+  let saved = { draft: readConversationDraft(id).text, attachmentIds: [] }
+  return {
+    getSnapshot: () => saved,
+    subscribe(notify) {
+      function update(draft) {
+        saved = { draft, attachmentIds: [] }
+        notify()
+      }
+      if (!savedRows.size) window.addEventListener('storage', refreshSavedRows)
+      if (!savedRows.has(key)) savedRows.set(key, new Set())
+      const rows = savedRows.get(key)
+      rows.add(update)
+      return () => {
+        rows.delete(update)
+        if (!rows.size) savedRows.delete(key)
+        if (!savedRows.size) window.removeEventListener('storage', refreshSavedRows)
+      }
+    },
+  }
+}
+
+/** 行可以比输入框存活更久。切换会话时跟随 DSH 释放和重建的作用域，打字只订阅有无草稿。 */
+export function DraftMark({ sessions, sessionId, blank, t }) {
+  const scope = useSyncExternalStore(sessions.retainInfo(sessionId).subscribe, () => sessions.scope(sessionId))
+  const input = useMemo(() => draftInput(scope, sessionId), [scope, sessionId])
+  const visible = useSyncExternalStore(input.subscribe, () => hasDraft(input.getSnapshot()))
+  if (!visible) return null
+  // DSH 的行尾插槽排在时间后面。新会话没有时间栏，直接接在标题后面。
+  const label = t('draft')
+  return <span role="img" aria-label={label} title={label}
+    style={{ display: 'inline-flex', flex: 'none', order: blank ? 0 : -1, color: 'var(--dsw-alias-label-tertiary)' }}>
+    <IconEditOutlineRegular size={14}/>
+  </span>
 }
 
 /** 当前草稿始终排第一，打字只更新标题和时间。切换或其他标签页更新保存内容时再核对成员。 */
@@ -38,9 +90,8 @@ export function useRecentDrafts(sessions, list, current, enabled) {
     if (!enabled) return rows
     for (const id of list.ids) {
       if (!list.byId[id]?.blank) continue
-      const input = draftInput(sessions, id)
-      const { draft, attachmentIds } = input.getSnapshot()
-      if (id === current || draft.trim() || attachmentIds.length) {
+      const input = draftInput(sessions.scope(id), id)
+      if (id === current || hasDraft(input.getSnapshot())) {
         rows.set(id, { input, rank: id === current ? Infinity : lastEdit(id) })
       }
     }
@@ -52,10 +103,9 @@ export function useRecentDrafts(sessions, list, current, enabled) {
   }, [current, active])
   useEffect(() => {
     if (!enabled) return
-    const prefix = 'dsh.conversation.'
     function changed({ key }) {
       if (key === null) return refresh()
-      const field = key.startsWith(prefix) ? prefix : editedPrefix
+      const field = key.startsWith(conversationPrefix) ? conversationPrefix : editedPrefix
       if (key.startsWith(field) && list.byId[key.slice(field.length)]?.blank) refresh()
     }
     window.addEventListener('storage', changed)
