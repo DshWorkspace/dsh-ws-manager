@@ -9,7 +9,6 @@ export const pageKey = (mode, id) => JSON.stringify([mode, id])
 export function migratePreferences(base, names, read) {
   const prefix = 'dsh.workspace-order.v1.'
   const mount = new URL('./', base).href
-  const saved = new Map()
   const pinned = []
   for (const name of names) {
     if (!name.startsWith(prefix)) continue
@@ -17,13 +16,12 @@ export function migratePreferences(base, names, read) {
       const [url, mode] = JSON.parse(name.slice(prefix.length))
       if (url !== mount) continue
       const preferences = read(name)
-      saved.set(mode, preferences.orderBy)
       for (const id of preferences.pinned) pinned.push(pageKey(mode, id))
     } catch {
       // 损坏的旧页不影响其他来源。
     }
   }
-  return { orderBy: saved.get('aggregate') ?? saved.get('dsh') ?? saved.values().next().value ?? 'updated', pinned, unpinned: [] }
+  return { pinned, unpinned: [] }
 }
 
 /** 统一主会话的活动口径，保留切离草稿的创建时间。 */

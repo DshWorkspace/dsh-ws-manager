@@ -367,7 +367,7 @@ test('共享偏好按挂载点和 Profile 隔离，旧记录合并置顶并优�
   assert.notEqual(preferenceKey(base, 'alpha'), preferenceKey(base, 'beta'))
   assert.notEqual(preferenceKey(base, 'alpha'), preferenceKey('https://host/other/', 'alpha'))
   const prefs = migratePreferences(base, [...old.keys()].reverse(), key => old.get(key))
-  assert.equal(prefs.orderBy, 'manual')
+  assert.equal(prefs.orderBy, undefined, '旧排序偏好不能回填 Profile')
   const keys = [{ workspaceId: 'group', workspaceAliases: [JSON.stringify(['dsh', 'a']), JSON.stringify(['aggregate', 'group']), JSON.stringify(['acp:test', 'group'])] }]
   assert.deepEqual(reconcilePins(prefs.pinned, keys), ['group'])
   assert.deepEqual(reconcilePins(prefs.pinned, keys, ['group']), [])

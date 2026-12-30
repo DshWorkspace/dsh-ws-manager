@@ -63,12 +63,11 @@ export function groupMenu(menu, preferences, orderBy, t, scope = 'original') {
       const key = id.slice('section/'.length)
       if (recentSections.includes(key) && tree.nodes.find(node => node.id === key).since === undefined) {
         return groups.submit({ type: 'startRecent', id: key }).then(ok => {
-          if (ok) layout.update(config => { config.hidden = config.hidden.filter(item => item !== key) })
+          if (ok) return layout.save({ hidden: layout.getSnapshot().hidden.filter(item => item !== key) })
         })
       }
-      return layout.update(config => {
-        config.hidden = config.hidden.includes(key) ? config.hidden.filter(item => item !== key) : [...config.hidden, key]
-      })
+      const { hidden } = layout.getSnapshot()
+      return layout.save({ hidden: hidden.includes(key) ? hidden.filter(item => item !== key) : [...hidden, key] })
     }
     if (nativeViews.includes(id)) {
       if (grouped) groups.leave(orderBy)

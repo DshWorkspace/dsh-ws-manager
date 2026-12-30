@@ -21,14 +21,13 @@ export function priorityOption(layout, scope, t) {
 export function selectPriority(layout, id) {
   if (!id.startsWith('priority/')) return false
   const [, scope, mode] = id.split('/')
-  layout.update(state => { state.pinPriority = { ...state.pinPriority, [scope]: mode } })
+  void layout.save({ [scope + 'First']: mode })
   return true
 }
 
 export function setCollapsed(layout, id, collapsed) {
-  layout.update(state => {
-    state.collapsed = collapsed ? [...state.collapsed, id] : state.collapsed.filter(key => key !== id)
-  })
+  const previous = layout.getSnapshot().collapsed
+  layout.collapse(collapsed ? [...previous, id] : previous.filter(key => key !== id))
 }
 
 // 布局切换只影响展示方式。原生工作区、路径树、单列表和按分组各自保留偏好。
@@ -42,7 +41,7 @@ export function LayoutMenu({ preferences, separate, t }) {
     items={['workspaces', 'separate'].map(id => ({ id, label: t(id) }))}
     onSelect={id => {
       setOpen(false)
-      layout.update(state => { state.enabled = id === 'separate' })
+      void layout.select(id === 'separate')
     }}
     anchor={<Button size="sm" aria-label={t('layout')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(selected)}</span><IconChevronDownOutlineRegular size={12}/>
@@ -83,8 +82,8 @@ export function SidebarSection({ id, visible, preferences, t, options, native, c
           onSelect={value => {
             setOpen(false)
             if (selectPriority(layout, value)) return
-            if (all) flat.update(state => { state.order = value })
-            else layout.update(state => { state.pins = value })
+            if (all) void flat.saveOrder(value)
+            else void layout.save({ pins: value })
           }}
           anchor={<Button size="sm" aria-label={t('sectionOptions', { name })} onClick={() => setOpen(!open)}
             icon={<IconEllipsisOutlineRegular/>}/>}/>}

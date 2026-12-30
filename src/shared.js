@@ -2,7 +2,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { closedRecentSessions } from './group-view.js'
 
 /** 一个页面只保留一条变更流。当前页视图偏好只在首次连接时从 Host 恢复。 */
-export function sharedGroups(ctx, t, sessionKey) {
+export function sharedGroups(ctx, t, sessionKey, save) {
   const url = new URL('api/workspace-groups', document.baseURI)
   const state = createSnapshotStore({ online: false, grouped: false, order: 'updated', expansion: {}, multi: false,
     workspaceFilter: 'default' })
@@ -26,7 +26,7 @@ export function sharedGroups(ctx, t, sessionKey) {
       const expansion = Object.fromEntries(tree.nodes.filter(item => item.expanded !== undefined)
         .map(item => [item.id, item.expanded]))
       if (tree.looseExpanded !== undefined) expansion[''] = tree.looseExpanded
-      patch({ tree, grouped: tree.grouped, order: tree.order, expansion, online: true, failed: false })
+      patch({ tree, grouped: tree.grouped, expansion, online: true, failed: false })
     } else if (tree.revision !== current.revision || restored) {
       // 跳过修订或断线重连时，完整快照可能还包含结构编辑。
       const preferenceOnly = online && change === 'expand' && tree.revision === current.revision + 1
@@ -86,9 +86,8 @@ export function sharedGroups(ctx, t, sessionKey) {
       if (!response.ok) throw new Error(String(response.status))
       const { tree, reveal, reordered } = await response.json()
       receive(tree, action.type)
-      if (action.type === 'view') patch({ order: tree.order, multi: false })
-      // 跨组移动只定位到新位置，不能把另一页面保存的排序带到当前页。
-      if (action.type === 'order' || reordered) patch({ order: tree.order })
+      if (action.type === 'view') patch({ multi: false })
+      if (reordered) await save({ groupOrder: 'manual' })
       if (reveal) {
         const index = new Map(tree.nodes.map(item => [item.id, item]))
         const expansion = { ...get().expansion }
@@ -151,7 +150,8 @@ export function sharedGroups(ctx, t, sessionKey) {
 
   function enter(order, workspaceKeys) {
     const { tree, online } = get()
-    patch({ grouped: true, order: tree?.initialized ? tree.order : order })
+    patch({ grouped: true })
+    if (tree && !tree.initialized) void save({ groupOrder: order })
     if (online) {
       void submit({ type: 'view', grouped: true, order, keys: tree.initialized ? undefined : workspaceKeys() })
     } else {

@@ -704,24 +704,23 @@ export async function testGroups(browser, page, url, errors, codexPath, checkOrd
   assert.equal(saved.order, 'updated')
   await checkOrders(false, false)
 
-  // 另一端已改用手动排序。本页跨组拖动不能套用对端偏好，同级调序仍须切换。
+  // 另一浏览器修改逻辑树排序方式，本页必须同步。手动位置仍由树操作单独保存。
   await button('View options', other).click()
-  const [orderChange] = await Promise.all([
-    other.waitForResponse(r => r.url().endsWith('/api/workspace-groups') && r.request().method() === 'POST'
-      && r.request().postDataJSON().action.type === 'order'),
-    other.getByRole('menuitem', { name: 'Manual', exact: true }).last().click(),
-  ])
-  assert.equal(orderChange.status(), 200)
+  await other.getByRole('menuitem', { name: 'Manual', exact: true }).last().click()
+  await checkOrders(false, true)
   await other.close()
   const moved = await dragWorkspace('Sibling', development)
   assert.equal(moved.nodes.filter(node => node.parent === target.id).length, 4)
-  assert.equal(moved.order, 'manual')
+  assert.equal(moved.order, saved.order, '跨组移动不应修改分组树中的旧排序字段')
+  await checkOrders(false, true)
+  await button('View options').click()
+  await page.getByRole('menuitem', { name: 'Last updated', exact: true }).last().click()
   await checkOrders(false, false)
   const reordered = await dragWorkspace('Parent', row('Child'), { x: 56, y: 4 })
   const children = reordered.nodes.filter(node => node.parent === target.id).map(node => node.id)
   assert.equal(children[children.indexOf(parent) + 1], await row('Child').getAttribute('data-position'))
   await checkOrders(false, true)
-  console.log('跨组拖动保留本页和另一端各自的排序，同级调序切到手动通过')
+  console.log('分组排序跨端同步、跨组拖动保留排序、同级调序切到手动通过')
   await group('DSH开发').click()
   await row('Child').waitFor({ state: 'detached' })
   await button('Search sessions').click()

@@ -130,6 +130,9 @@ try {
     await button('View options').click()
     const manual = page.getByRole('menuitem', { name: 'Manual', exact: true })
     await manual.first().waitFor()
+    for (const [index, checked] of [sessionManual, workspaceManual].entries()) {
+      await manual.nth(index).locator('[data-icon="dsw-icon-check-outline-regular"]').waitFor({ state: checked ? 'attached' : 'detached' })
+    }
     const checks = await manual.evaluateAll(items => items.map(item => !!item.querySelector('[data-icon="dsw-icon-check-outline-regular"]')))
     assert.deepEqual(checks, [sessionManual, workspaceManual])
     await page.keyboard.press('Escape')

@@ -13,10 +13,9 @@ function Sessions({ Tree, native, id, ids, current, recent, drafts, preferences,
   const { flat } = preferences
   const source = { ...native, sidebarSource: native, renderSlot: sessionArchiveSlot(native, t),
     setSessionOrder(_, order) {
-      flat.update(state => {
-        state.ids = mergeVisibleOrder(state.ids, order)
-        state.order = 'manual'
-      })
+      const saved = flat.getSnapshot()
+      flat.saveIds(mergeVisibleOrder(saved.ids, order))
+      if (saved.order !== 'manual') void flat.saveOrder('manual')
     } }
   const [section, tree] = useSessionSection(Tree, source, id, ids, current, prioritize)
   const list = tree.props.children[1]
@@ -98,7 +97,7 @@ export function SidebarSections({ native, directory, Tree, state, preferences, s
     if (saved.order !== 'manual' || !all.length) return
     const known = new Set(saved.ids)
     const added = all.filter(id => !known.has(id) && !native.list.byId[id].blank)
-    if (added.length) flat.update(value => { value.ids.push(...added) })
+    if (added.length) flat.saveIds([...saved.ids, ...added])
   }, [flat, saved, all, native.list])
 
   const source = { ...native, revealSessionId: undefined }

@@ -13,7 +13,7 @@ function initial(name) {
   try {
     return migratePreferences(document.baseURI, Object.keys(localStorage), read)
   } catch {
-    return { orderBy: 'updated', pinned: [], unpinned: [] }
+    return { pinned: [], unpinned: [] }
   }
 }
 
@@ -28,7 +28,17 @@ export function workspacePreferences(ctx, t) {
   const { mode = 'dsh', workspaceCache } = globalThis.__DSH_CODEX_WEB_MODE__ ?? {}
   // 聚合页和独立 ACP 页已经带来源前缀。独立 Codex 的裸 ID 与聚合页的 codex:ID 等价。
   const sessionKey = id => mode === 'codex' && !globalThis.__DSH_CODEX_WEB_MODE__?.standalone ? 'codex:' + id : id
-  const groups = sharedGroups(ctx, t, sessionKey)
+  const form = ctx.configForms.get('dsh-ws-manager')
+  const profile = () => form.getSnapshot().value
+  async function save(fields) {
+    const ops = Object.entries(fields).map(([key, value]) => ({ op: 'set', path: [key], value }))
+    try {
+      if (await form.mutate(ops)) return true
+    } catch {}
+    ctx.contextMenus.notify(t('saveFailed'))
+    return false
+  }
+  const groups = sharedGroups(ctx, t, sessionKey, save)
   // 分区标题和目录树独立挂载。各自只撤下自己的成员表，避免收起目录时清空其他计数。
   const groupRows = createSnapshotStore(null)
   const sectionRows = createSnapshotStore(null)
@@ -54,24 +64,41 @@ export function workspacePreferences(ctx, t) {
   })
   const name = preferenceKey(document.baseURI, workspaceCache)
   const saved = createSnapshotStore(initial(name), { persist: { name } })
-  const layout = createSnapshotStore({
-    enabled: false, sections: ['pinned', 'allSessions', 'workspaces', 'projects', 'sessions'],
-    hidden: [], collapsed: [], pins: 'both',
-  }, { persist: { name: name + '.layout' } })
-  // 先进入分区布局或先收到 Host 快照都能迁移。之后切回原布局修改智能组不再改写本地显隐。
-  function initializeRecent() {
-    const config = layout.getSnapshot()
+  // 旧记录混有设置和视图状态。仅接续折叠和手动顺序，不把其他字段带到 Profile。
+  const collapsed = createSnapshotStore(read(name + '.layout')?.collapsed ?? [],
+    { persist: { name: name + '.layout.collapsed' } })
+  const sessionKeyName = name + '.sessions.' + mode
+  const ids = createSnapshotStore(read(sessionKeyName)?.ids ?? [], { persist: { name: sessionKeyName + '.ids' } })
+  const layout = createSnapshotStore({ enabled: false, sections: [], hidden: [], collapsed: collapsed.getSnapshot(), pins: 'both' })
+  const flat = createSnapshotStore({ order: 'updated', ids: ids.getSnapshot() })
+  layout.save = save
+  layout.select = separate => {
     const { tree } = groups.getSnapshot()
-    if (!config.enabled || config.localRecent || !tree) return
-    layout.update(state => {
-      for (const id of recentSections) {
-        if (!tree.nodes.find(item => item.id === id).shown) state.hidden.push(id)
-      }
-      state.localRecent = true
-    })
+    if (separate && !layout.getSnapshot().localRecent) {
+      const hidden = recentSections.filter(id => !tree?.nodes.find(item => item.id === id).shown)
+      return save({ separate, hidden, localRecent: true })
+    }
+    return save({ separate })
   }
-  // 各来源页的会话 ID 与手动顺序相互独立。原生会话排序切换时会清空其所有手动顺序。
-  const flat = createSnapshotStore({ order: 'updated', ids: [] }, { persist: { name: name + '.sessions.' + mode } })
+  layout.collapse = value => {
+    collapsed.set(value)
+    layout.update(state => { state.collapsed = value })
+  }
+  flat.saveOrder = order => save({ allOrder: order })
+  flat.saveIds = next => {
+    ids.set(next)
+    flat.update(state => { state.ids = next })
+  }
+  function syncSettings() {
+    const config = profile()
+    if (!config) return
+    const { separate, sections, hidden, pins, localRecent, workspacesFirst, insideFirst, allSessionsFirst } = config
+    layout.set({ enabled: separate, sections, hidden, pins, localRecent, collapsed: collapsed.getSnapshot(),
+      pinPriority: { workspaces: workspacesFirst, inside: insideFirst, allSessions: allSessionsFirst } })
+    if (flat.getSnapshot().order !== config.allOrder) flat.set({ order: config.allOrder, ids: ids.getSnapshot() })
+    if (groups.getSnapshot().order !== config.groupOrder) groups.patch({ order: config.groupOrder })
+    refresh()
+  }
   const view = createSnapshotStore({ orderBy: 'updated', pinned: [], archived: new Set(), archivedSessions: new Set() })
   const list = ctx.workspaces.list
   let keys, syncing, recorded
@@ -79,7 +106,8 @@ export function workspacePreferences(ctx, t) {
   let originals = new Map()
   const key = id => keys?.get(id)?.workspaceId ?? pageKey(mode, id)
   function refresh() {
-    const { orderBy, pinned, unpinned } = saved.getSnapshot()
+    const { pinned, unpinned } = saved.getSnapshot()
+    const orderBy = profile()?.workspaceOrder ?? 'updated'
     const { items } = list.getSnapshot()
     if (keys) {
       const merged = reconcilePins(pinned, keys.values(), unpinned)
@@ -91,7 +119,6 @@ export function workspacePreferences(ctx, t) {
     const { tree, online } = groups.getSnapshot()
     if (recorded !== tree) {
       recorded = tree
-      initializeRecent()
       originals = new Map()
       for (const item of tree?.nodes ?? []) {
         if (item.kind !== 'workspace') continue
@@ -137,7 +164,8 @@ export function workspacePreferences(ctx, t) {
   }
   ctx.effect(() => {
     const stop = saved.subscribe(refresh)
-    const stopLayout = layout.subscribe(initializeRecent)
+    const stopLayout = form.subscribe(syncSettings)
+    syncSettings()
     const stopList = list.subscribe(refresh)
     // 本页展开、多选和弹窗都不会改变目录身份；仅折叠偏好的回执也不需要重新核对。
     let previous = groups.getView()
@@ -162,7 +190,7 @@ export function workspacePreferences(ctx, t) {
   }))
   return {
     ...view,
-    setOrderBy(orderBy) { saved.update(state => { state.orderBy = orderBy }) },
+    form, save, setOrderBy: workspaceOrder => save({ workspaceOrder }),
     groups, sessionKey, locale: ctx.locale, sidebarFilter: ctx.workspaces.sidebarFilter,
     counting, setGroupRows: groupRows.set, setSectionRows: sectionRows.set,
     layout, flat,

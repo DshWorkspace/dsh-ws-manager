@@ -147,7 +147,7 @@ export function withWorkspaceOrder(Native, preferences, enabled, toggle, t, sess
       useMenuBrowsing(menu?.props.open, preferences.viewMenu)
       if (menu?.type !== Menu) return menu
       const ordered = workspaceOrderMenu(menu.props, state.grouped ? state.order : orderBy,
-        state.grouped ? order => groups.submit({ type: 'order', order }) : setOrderBy, t)
+        state.grouped ? groupOrder => preferences.save({ groupOrder }) : setOrderBy, t)
       const scope = section ? 'workspace' : config.enabled ? 'global' : 'original'
       const items = groupMenu({ ...menu.props, ...ordered }, preferences, orderBy, t, scope)
       if (section) {

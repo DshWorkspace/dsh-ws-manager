@@ -7,7 +7,7 @@ function move(layout, visible, from, to, handle) {
   if (from === to || to < 0 || to >= visible.length) return
   const next = [...visible]
   next.splice(to, 0, ...next.splice(from, 1))
-  layout.update(state => { state.sections = mergeVisibleOrder(state.sections, next) })
+  void layout.save({ sections: mergeVisibleOrder(layout.getSnapshot().sections, next) })
   requestAnimationFrame(() => handle.scrollIntoView({ block: 'nearest' }))
 }
 

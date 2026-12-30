@@ -1,5 +1,21 @@
+import z from '@deepseek-ai/schemastery'
 import { changeGroups, groupDomain, InvalidChange } from './groups.js'
 import { groupSubscription } from './group-subscription.js'
+
+const sections = ['pinned', 'allSessions', 'workspaces', 'projects', 'sessions']
+const order = () => z.union(['updated', 'manual']).default('updated').volatile()
+const priority = () => z.union(['auto', 'always', 'never']).default('auto').volatile()
+
+// 这里只保存显示规则。具体目录、会话 ID 和分组成员仍由原来的数据源管理。
+export const Config = z.object({
+  workspaceOrder: order(), groupOrder: order(), sessionOrder: order(), allOrder: order(),
+  separate: z.boolean().default(false).volatile(),
+  sections: z.array(z.union(sections)).default(sections).volatile(),
+  hidden: z.array(z.union(sections)).default([]).volatile(),
+  localRecent: z.boolean().default(false).volatile(),
+  pins: z.union(['both', 'workspaces', 'chats']).default('both').volatile(),
+  workspacesFirst: priority(), insideFirst: priority(), allSessionsFirst: priority(),
+})
 
 export const inject = ['storageDomain', 'webServer', 'loader', 'typert']
 

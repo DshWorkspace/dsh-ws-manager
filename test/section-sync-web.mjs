@@ -124,6 +124,9 @@ export async function testSectionSync(page, button, finish) {
     const pinned = ['Other', ...mixed.filter(name => name !== 'Other')]
     for (const mode of ['Always', 'Never', 'Auto']) {
       await priority(mode)
+      // 等 Profile 回执更新排序，再打开会在浏览期间保序的选择器。
+      await directory.locator('[data-row-key^="workspace:"]').first()
+        .getByText(mode === 'Always' ? pinned[0] : mixed[0], { exact: true }).waitFor()
       await button('Choose workspace').click()
       await menu('Add workspace…').waitFor()
       const choices = await page.getByRole('menuitem').allTextContents()

@@ -60,7 +60,7 @@ const labels = {
   },
 }
 
-export const inject = ['slots', 'locale', 'contextMenus', 'workspaces', 'sessions', 'remote']
+export const inject = ['configForms', 'slots', 'locale', 'contextMenus', 'workspaces', 'sessions', 'remote']
 
 /** 搜索菜单沿用原有操作。定位仅展开目录，原行滚动和高亮交给搜索插件。 */
 function registerSearch(ctx, t, preferences) {
@@ -94,9 +94,30 @@ function registerSearch(ctx, t, preferences) {
 
 // DSH 在置顶成功后还会把会话写到两个手动列表的开头。分区内仅让原生单列表保留该写入，
 // 目录靠分页前的置顶分段展示，切回混排后才能找回用户拖好的位置。
-function preserveManualOrder(view, layout) {
+function preserveManualOrder(view, { layout, form, save }) {
   const { actions } = view
   const original = actions.pinSessionOrder
+  const { setOrderBy, setSessionOrder } = actions
+  // 原生 setOrderBy 会清空手动排列。同步其他终端的模式时只改显示方式。
+  function sync() {
+    const orderBy = form.getSnapshot().value?.sessionOrder
+    if (orderBy && orderBy !== view.getSnapshot().orderBy) view.store.update(state => { state.orderBy = orderBy })
+  }
+  const stop = form.subscribe(sync)
+  sync()
+  function pick(orderBy, initial) {
+    if (orderBy === 'manual' && !Object.keys(view.getSnapshot().sessionOrderByAccount).length) {
+      view.store.update(state => { state.sessionOrderByAccount = initial })
+    }
+    void save({ sessionOrder: orderBy })
+  }
+  function move(...args) {
+    const wasManual = view.getSnapshot().orderBy === 'manual'
+    setSessionOrder(...args)
+    if (!wasManual) void save({ sessionOrder: 'manual' }).then(sync)
+  }
+  actions.setOrderBy = pick
+  actions.setSessionOrder = move
   let active = true
   function pinSessionOrder(id, accounts, source) {
     if (!active || !layout.getSnapshot().enabled || view.getSnapshot().orderBy !== 'manual') {
@@ -108,6 +129,9 @@ function preserveManualOrder(view, layout) {
   actions.pinSessionOrder = pinSessionOrder
   return () => {
     active = false
+    stop()
+    if (actions.setOrderBy === pick) actions.setOrderBy = setOrderBy
+    if (actions.setSessionOrder === move) actions.setSessionOrder = setSessionOrder
     if (actions.pinSessionOrder === pinSessionOrder) actions.pinSessionOrder = original
   }
 }
@@ -160,7 +184,7 @@ export async function apply(ctx) {
       const Ordered = slot === sidebar
         ? withWorkspaceOrder(Native, preferences, enabled, toggle, t, ctx.sessions)
         : withWorkspacePicker(Native, preferences, enabled, expansion, groupBy, t)
-      const restoreOrder = slot === sidebar ? preserveManualOrder(entry.store.create(), preferences.layout) : undefined
+      const restoreOrder = slot === sidebar ? preserveManualOrder(entry.store.create(), preferences) : undefined
       entry.component = Ordered
       restore = () => {
         restoreOrder?.()
