@@ -55,7 +55,7 @@
     "test": "esbuild test/order.test.mjs --bundle --platform=node --format=esm --outfile=.runtime/order.test.mjs && node --test .runtime/order.test.mjs test/groups.test.mjs test/subscriptions.test.mjs",
     "test:web": "node test/web.mjs",
     "prepack": "npm run build",
-    "package:plugin": "node scripts/package.mjs"
+    "package:plugin": "dsh-plugin-pack --previous-name dsh-ws-order --previous-name dsh-workspace-order"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.1",
@@ -67,6 +67,7 @@
     "@deepseek-ai/dsh-util-text-search": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-values": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.2",
+    "dsh-plugin-tools": "https://codeload.github.com/DshWorkspace/dsh-plugin-tools/tar.gz/ea035daeba2c0792d605ea0a4a8d3b69f9a62a2e",
     "esbuild": "0.27.4",
     "playwright-core": "1.64.1"
   },
