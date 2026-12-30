@@ -251,7 +251,7 @@ export function GroupTree({ Tree, native, preferences, state, t, sessions, brows
   const resetKey = JSON.stringify([list.props.resetKey, recentTree.props.children[1].props.resetKey])
 
   return <div className="wo-tree" ref={container}>
-    {!state.online && <GroupStatus groups={groups} state={state} t={t}/>}
+    {!state.separate && !state.online && <GroupStatus groups={groups} state={state} t={t}/>}
     {multi && <SelectionBar groups={groups} ids={ids} t={t}/>}
     {cloneElement(tree, {}, cloneElement(list, { rowKeys, resetKey }, rows.length ? rows : empty))}
     {marker && <div className="wo-root" data-edge={marker.marker === 'root' ? 'inside' : undefined} {...handlers()}>{t('dropRoot')}</div>}

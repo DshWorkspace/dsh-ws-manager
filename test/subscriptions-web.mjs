@@ -17,7 +17,7 @@ export async function testSubscriptions(page, url, errors) {
   ])
   assert.equal(view.status(), 200)
   const tabs = [page]
-  const reconnect = Promise.withResolvers()
+  let reconnect = Promise.withResolvers()
   let disconnect
   for (let i = 1; i < 6; i++) {
     const tab = await context.newPage()
@@ -97,4 +97,29 @@ export async function testSubscriptions(page, url, errors) {
   await Promise.all(tabs.map(tab => group(tab, 'Reconnected').waitFor()))
   assert.deepEqual(subscriptions, [])
   console.log('断线保留当前树、自动补齐离线变更、保留页面视图和展开状态、继续同步通过')
+
+  // 分区共用同一条订阅，收起工作区时也必须能重试，重新展开不能叠加两份提示。
+  await reader.getByRole('button', { name: 'Sidebar layout' }).click()
+  await reader.getByRole('menuitem', { name: 'Sections', exact: true }).click()
+  const toggle = reader.locator('[data-wo-section="workspaces"] .wo-section-toggle')
+  await toggle.click()
+  await group(reader, 'Reconnected').waitFor({ state: 'detached' })
+  reconnect = Promise.withResolvers()
+  try {
+    await disconnect()
+    await retry.waitFor()
+    await toggle.click()
+    await group(reader, 'Reconnected').waitFor()
+    assert.equal(await retry.count(), 1)
+    await toggle.click()
+    await retry.click()
+  } finally {
+    reconnect.resolve()
+  }
+  await retry.waitFor({ state: 'detached' })
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  await edit({ type: 'rename', id, title: 'Sections online' })
+  await toggle.click()
+  await group(reader, 'Sections online').waitFor()
+  console.log('工作区折叠时分区布局仍能重试，展开时仅显示一份提示，重连后继续同步')
 }

@@ -1,6 +1,7 @@
 import { visibleSessionIds } from '@deepseek-ai/dsh-client-ui-workspace/src/client/tree.ts'
 import { cloneElement, useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { WorkspaceHeader } from './group-rows.jsx'
+import { GroupStatus } from './group-tree.jsx'
 import { groupView } from './group-view.js'
 import { sessionArchiveSlot } from './pin.jsx'
 import { useRecentDrafts } from './recent-drafts.jsx'
@@ -116,6 +117,7 @@ export function SidebarSections({ native, directory, Tree, state, preferences, s
     </>
   }
   return <div className="wo-tree" role="tree" aria-label={t('separate')} style={{ '--dsh-workspace-indent': '0px' }}>
+    {state.failed && <GroupStatus groups={preferences.groups} state={state} t={t}/>}
     {keys.map(id => <SidebarSection key={id} id={id} visible={keys} preferences={preferences} native={native} t={t}
       options={id === 'workspaces' && options} collapsed={!open(id)}>
       {open(id) && content(id)}
