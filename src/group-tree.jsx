@@ -189,9 +189,7 @@ export function GroupTree({ Tree, native, preferences, state, t, sessions, brows
   useLayoutEffect(() => {
     if (!native.revealSessionId) return
     const target = projected.find(row => row.sessionIds.includes(native.revealSessionId))
-    const next = { ...expansion }
-    for (let id = target?.workspaceId; id; id = index.get(id)?.parent) next[id] = true
-    if (Object.keys(next).some(id => expansion[id] !== next[id])) groups.patch({ expansion: next })
+    groups.expandPath(target?.workspaceId, index)
   }, [native.revealSessionId, native.workspaces, state.tree])
   useLayoutEffect(() => {
     if (!reveal) return

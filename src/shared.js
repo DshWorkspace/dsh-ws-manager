@@ -139,6 +139,16 @@ export function sharedGroups(ctx, t, sessionKey) {
     if (save && online && !id.startsWith('recent-')) void submit({ type: 'expand', id, expanded })
   }
 
+  // 搜索定位只展开本页的原行和沿途分组，不写回用户手动保存的折叠偏好。
+  function expandPath(id, index) {
+    const { expansion, tree } = get()
+    if (!id) return
+    index ??= new Map(tree.nodes.map(node => [node.id, node]))
+    const next = { ...expansion }
+    for (let key = id; key; key = index.get(key)?.parent) next[key] = true
+    if (Object.keys(next).some(key => next[key] !== expansion[key])) patch({ expansion: next })
+  }
+
   function enter(order, workspaceKeys) {
     const { tree, online } = get()
     patch({ grouped: true, order: tree?.initialized ? tree.order : order })
@@ -155,6 +165,6 @@ export function sharedGroups(ctx, t, sessionKey) {
     if (get().online) void submit({ type: 'view', grouped: false, order })
   }
 
-  return { ...state, getView: () => view, patch, submit, dismiss, expand, connect, enter, leave, menus: ctx.contextMenus,
+  return { ...state, getView: () => view, patch, submit, dismiss, expand, expandPath, connect, enter, leave, menus: ctx.contextMenus,
     get closingTabs() { return closingTabs } }
 }

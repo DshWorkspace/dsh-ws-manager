@@ -6,6 +6,7 @@ import { restoreOnUse } from './workspace-archive.js'
 import { workspacePreferences } from './preferences.js'
 import { DraftMark, draftMarkId, draftSlot } from './recent-drafts.jsx'
 import { withWorkspaceOrder } from './sidebar.jsx'
+import { setCollapsed } from './section-options.jsx'
 import { withWorkspacePicker } from './workspace-picker.jsx'
 
 const sidebar = 'sidebar.workspaces'
@@ -61,13 +62,26 @@ const labels = {
 
 export const inject = ['slots', 'locale', 'contextMenus', 'workspaces', 'sessions', 'remote']
 
-/** 搜索只登记已有菜单的入口和别名。切换项跟随本次解析的状态，分组路径由原菜单提供。 */
-function registerSearch(ctx, t) {
+/** 搜索菜单沿用原有操作。定位仅展开目录，原行滚动和高亮交给搜索插件。 */
+function registerSearch(ctx, t, preferences) {
   function describe(key, current, ...aliases) {
     return { currentLabel: t(current), terms: [labels.zh[key], labels.en[key], labels.zh[current], labels.en[current], ...aliases] }
   }
   ctx.inject(['searchEverywhere'], scope => scope.effect(() => scope.searchEverywhere.register({
     id: locale,
+    prepareWorkspaceReveal(workspaceId) {
+      const { layout, groups } = preferences
+      const config = layout.getSnapshot()
+      if (config.enabled) {
+        if (config.hidden.includes('workspaces')) return 'hidden'
+        if (config.collapsed.includes('workspaces')) setCollapsed(layout, 'workspaces', false)
+      }
+      if (groups.getSnapshot().grouped) {
+        groups.expandPath(preferences.original(workspaceId)?.id)
+        return 'grouped'
+      }
+      if (config.enabled) return 'workspace'
+    },
     menus: { workspace: {
       [workspaceMenu + '/pin']: item => item.icon.key === 'workspace.unpin'
         ? describe('unpin', 'unpinProject', '取消置顶项目', 'unpin project')
@@ -127,7 +141,7 @@ export async function apply(ctx) {
         run: () => toggle(workspaceId) }, ...archive]
     },
   }))
-  registerSearch(ctx, t)
+  registerSearch(ctx, t, preferences)
   // 两个原生入口独立注册。选择器只读侧栏的视图实例，侧栏收起时也能取得分组方式。
   const expansion = createSnapshotStore({})
   const entryOf = name => ctx.slots.entries(name).find(item => item.locale === 'workspace')
